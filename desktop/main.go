@@ -590,9 +590,9 @@ func runtimeArchiveStamp(xzPath string) string {
 }
 
 // ensureRuntimeExtracted v21.194 方案 A + Wave 3 W3-D7 原子解压与覆盖升级自愈：
-// 1) 若同目录存在 webview2-runtime.tar.xz 且 .runtime-stamp 与已解压目录不一致（便携覆盖升级新版），
-//    自动解压至临时目录 → 校验关键文件 → 写 .runtime-stamp → 原子替换旧目录；
-// 2) 解压失败降级保留现有目录或系统 Evergreen，绝不留残缺半解压目录。
+//  1. 若同目录存在 webview2-runtime.tar.xz 且 .runtime-stamp 与已解压目录不一致（便携覆盖升级新版），
+//     自动解压至临时目录 → 校验关键文件 → 写 .runtime-stamp → 原子替换旧目录；
+//  2. 解压失败降级保留现有目录或系统 Evergreen，绝不留残缺半解压目录。
 func ensureRuntimeExtracted(profileDir string) RuntimeStatus {
 	st := RuntimeStatus{Source: "system"}
 	exe, err := os.Executable()
