@@ -4,6 +4,7 @@ import (
 	"crypto/sha256"
 	"database/sql"
 	"encoding/hex"
+	"fmt"
 	"io"
 	"os"
 	"path/filepath"
@@ -52,7 +53,11 @@ func SetUploadHash(filename, sha256 string) error {
 
 // ListUploadsMissingHash 低优先级回填任务取批（ADR-003 R3）：每批 limit 个 sha256=” 行。
 func ListUploadsMissingHash(limit int) ([]string, error) {
-	rows, err := database.DB.Query("SELECT filename FROM uploads WHERE sha256 = '' OR sha256 IS NULL ORDER BY id LIMIT ?", limit)
+	db := database.GetDB()
+	if db == nil {
+		return nil, fmt.Errorf("database closed")
+	}
+	rows, err := db.Query("SELECT filename FROM uploads WHERE sha256 = '' OR sha256 IS NULL ORDER BY id LIMIT ?", limit)
 	if err != nil {
 		return nil, err
 	}
@@ -70,8 +75,12 @@ func ListUploadsMissingHash(limit int) ([]string, error) {
 
 // CountUploadsMissingHash 回填进度可见性（管理端/日志）。
 func CountUploadsMissingHash() (int, error) {
+	db := database.GetDB()
+	if db == nil {
+		return 0, fmt.Errorf("database closed")
+	}
 	var n int
-	err := database.DB.QueryRow("SELECT COUNT(*) FROM uploads WHERE sha256 = '' OR sha256 IS NULL").Scan(&n)
+	err := db.QueryRow("SELECT COUNT(*) FROM uploads WHERE sha256 = '' OR sha256 IS NULL").Scan(&n)
 	return n, err
 }
 

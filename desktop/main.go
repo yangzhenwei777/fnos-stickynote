@@ -581,37 +581,60 @@ func runtimeFirstRunPending(profileDir string) bool {
 	return err == nil
 }
 
-// ensureRuntimeExtracted v21.194 方案 A（包体积瘦身，用户拍板）：钉版 runtime 以
-// webview2-runtime.tar.xz 随包分发（构建脚本裁剪 Locales 至 zh-CN/en-US + 去
-// WidevineCdm 后 xz 高压缩产出，558MB→约 150MB），首次启动解压到 exe 同目录
-// （Windows 10 1803+ 自带 bsdtar 原生支持 xz，实测 7s/424MB）。解压失败降级系统
-// Evergreen（fixedWebview2Dir 既有行为）。仅当钉版 runtime 不在位时才尝试。
-// v21.196 O3：返回 RuntimeStatus 并由调用方落标记 + 弹窗告警——降级不再静默。
+func runtimeArchiveStamp(xzPath string) string {
+	fi, err := os.Stat(xzPath)
+	if err != nil {
+		return ""
+	}
+	return fmt.Sprintf("%d:%d", fi.Size(), fi.ModTime().Unix())
+}
+
+// ensureRuntimeExtracted v21.194 方案 A + Wave 3 W3-D7 原子解压与覆盖升级自愈：
+// 1) 若同目录存在 webview2-runtime.tar.xz 且 .runtime-stamp 与已解压目录不一致（便携覆盖升级新版），
+//    自动解压至临时目录 → 校验关键文件 → 写 .runtime-stamp → 原子替换旧目录；
+// 2) 解压失败降级保留现有目录或系统 Evergreen，绝不留残缺半解压目录。
 func ensureRuntimeExtracted(profileDir string) RuntimeStatus {
 	st := RuntimeStatus{Source: "system"}
-	if d := fixedWebview2Dir(profileDir); d != "" {
-		st.Pinned, st.Dir, st.Source = true, d, "pinned"
-		st.Version = pinnedRuntimeVersion(d)
-		return st
-	}
 	exe, err := os.Executable()
 	if err != nil {
+		if d := fixedWebview2Dir(profileDir); d != "" {
+			st.Pinned, st.Dir, st.Source = true, d, "pinned"
+			st.Version = pinnedRuntimeVersion(d)
+			return st
+		}
 		st.Error = "locate exe: " + err.Error()
 		st.Degraded = true
 		return st
 	}
 	dir := filepath.Dir(exe)
 	xzPath := filepath.Join(dir, "webview2-runtime.tar.xz")
-	if _, err := os.Stat(xzPath); err != nil {
-		// 无压缩包：走 Evergreen 降级（fixedWebview2Dir 已记日志）
+	wantStamp := runtimeArchiveStamp(xzPath)
+	rtDir := filepath.Join(dir, "webview2-runtime")
+
+	if d := fixedWebview2Dir(profileDir); d != "" {
+		// 若无压缩包，或已解压目录 stamp 与压缩包一致（或非 exe 同目录开发态），直接复用。
+		if wantStamp == "" || !strings.EqualFold(filepath.Clean(d), filepath.Clean(rtDir)) {
+			st.Pinned, st.Dir, st.Source = true, d, "pinned"
+			st.Version = pinnedRuntimeVersion(d)
+			return st
+		}
+		gotStamp, _ := os.ReadFile(filepath.Join(rtDir, ".runtime-stamp"))
+		if strings.TrimSpace(string(gotStamp)) == wantStamp {
+			st.Pinned, st.Dir, st.Source = true, d, "pinned"
+			st.Version = pinnedRuntimeVersion(d)
+			return st
+		}
+		log.Printf("[webview2] archive stamp changed (portable upgrade detected), refreshing pinned runtime…")
+	}
+
+	if wantStamp == "" {
+		// 无压缩包且无已解压目录：走 Evergreen 降级
 		st.Error = "webview2-runtime.tar.xz 缺失"
 		st.Degraded = true
 		return st
 	}
-	log.Printf("[webview2] first-run: extracting pinned runtime (one-time, ~10s)…")
+	log.Printf("[webview2] extracting pinned runtime into staging dir (one-time, ~10s)…")
 	t0 := time.Now()
-	// 显式用 System32 的 bsdtar（libarchive 含 xz）：PATH 上的 GNU tar 依赖 Git Bash
-	// 环境，安装版用户的 PATH 不可假设；SystemRoot 为空（异常环境）则放弃降级 Evergreen。
 	sysTar := filepath.Join(os.Getenv("SystemRoot"), "System32", "tar.exe")
 	if _, err := os.Stat(sysTar); err != nil {
 		st.Error = "system tar not found"
@@ -619,24 +642,63 @@ func ensureRuntimeExtracted(profileDir string) RuntimeStatus {
 		log.Printf("[webview2] system tar not found, cannot extract runtime — falling back to system Evergreen")
 		return st
 	}
-	out, err := exec.Command(sysTar, "-xf", xzPath, "-C", dir).CombinedOutput()
+
+	// Wave 3 (W3-D7)：先解压到独立临时目录 → 校验核心文件 → 写 stamp → 原子切换，防断电留残缺目录。
+	tmpParent := filepath.Join(dir, fmt.Sprintf(".webview2-runtime.tmp-%d", os.Getpid()))
+	_ = os.RemoveAll(tmpParent)
+	if err := os.MkdirAll(tmpParent, 0755); err != nil {
+		st.Error = "mkdir staging failed: " + err.Error()
+		st.Degraded = true
+		return st
+	}
+	defer os.RemoveAll(tmpParent)
+
+	out, err := exec.Command(sysTar, "-xf", xzPath, "-C", tmpParent).CombinedOutput()
 	st.Elapsed = time.Since(t0).Round(time.Second).String()
 	if err != nil {
 		st.Error = fmt.Sprintf("extract failed: %v (%s)", err, strings.TrimSpace(string(out)))
 		st.Degraded = true
-		log.Printf("[webview2] runtime extraction failed: %s — falling back to system Evergreen", st.Error)
+		log.Printf("[webview2] runtime extraction failed: %s — falling back", st.Error)
 		return st
 	}
-	rtDir := filepath.Join(dir, "webview2-runtime")
-	if _, err := os.Stat(filepath.Join(rtDir, "msedgewebview2.exe")); err != nil {
-		st.Error = "verification failed: msedgewebview2.exe missing after extract"
+	stagedRt := filepath.Join(tmpParent, "webview2-runtime")
+	for _, reqFile := range []string{"msedgewebview2.exe", "msedge.dll"} {
+		if fi, serr := os.Stat(filepath.Join(stagedRt, reqFile)); serr != nil || fi.IsDir() {
+			st.Error = "verification failed: " + reqFile + " missing after extract"
+			st.Degraded = true
+			log.Printf("[webview2] %s — falling back", st.Error)
+			return st
+		}
+	}
+	_ = os.WriteFile(filepath.Join(stagedRt, ".runtime-stamp"), []byte(wantStamp+"\n"), 0644)
+
+	oldBackup := filepath.Join(dir, fmt.Sprintf(".webview2-runtime.old-%d", os.Getpid()))
+	_ = os.RemoveAll(oldBackup)
+	movedOld := false
+	if _, serr := os.Stat(rtDir); serr == nil {
+		if rerr := os.Rename(rtDir, oldBackup); rerr != nil {
+			// 旧目录正被占用时保留原目录不破坏
+			log.Printf("[webview2] existing runtime dir busy (%v), keeping existing runtime", rerr)
+			st.Pinned, st.Dir, st.Source = true, rtDir, "pinned"
+			st.Version = pinnedRuntimeVersion(rtDir)
+			return st
+		}
+		movedOld = true
+	}
+	if rerr := os.Rename(stagedRt, rtDir); rerr != nil {
+		if movedOld {
+			_ = os.Rename(oldBackup, rtDir)
+		}
+		st.Error = "atomic swap runtime failed: " + rerr.Error()
 		st.Degraded = true
-		log.Printf("[webview2] runtime extraction verification failed — falling back to system Evergreen")
 		return st
+	}
+	if movedOld {
+		_ = os.RemoveAll(oldBackup)
 	}
 	st.Pinned, st.Dir, st.Source, st.Extracted = true, rtDir, "pinned", true
 	st.Version = pinnedRuntimeVersion(rtDir)
-	log.Printf("[webview2] pinned runtime extracted in %s", st.Elapsed)
+	log.Printf("[webview2] pinned runtime extracted & swapped atomically in %s", st.Elapsed)
 	return st
 }
 

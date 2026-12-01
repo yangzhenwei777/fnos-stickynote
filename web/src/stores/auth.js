@@ -1,6 +1,6 @@
 import { defineStore } from 'pinia'
 import { ref, computed } from 'vue'
-import api, { setTokens, updateAccessToken, getRefreshToken, clearTokens } from '../api/request'
+import api, { setTokens, clearTokens, refreshSession } from '../api/request'
 import { IS_DESKTOP } from '../api/local/transport'
 import { readJSON, writeJSON } from '../utils/storage'
 import { logoutDesktop } from '../api/local/desktopApi'
@@ -87,15 +87,22 @@ export const useAuthStore = defineStore('auth', () => {
     return data
   }
 
-  // 恢复会话（自动登录）：body 带 refresh_token（头通道），后端自动回退 cookie。
-  // 成功返回 true 并写入用户信息与新 access。
+  // 恢复会话（自动登录）：统一复用 api/request.js 单飞 + 跨标签锁 refreshSession()
+  // （Wave 2 W2-F2：同步更新 access_token 与 refresh_token，避免冷启动漏写新 refresh 触发重放吊销）。
   async function tryRefresh() {
     try {
-      const body = getRefreshToken() ? { refresh_token: getRefreshToken() } : {}
-      const { data } = await api.post('/auth/refresh', body)
-      updateAccessToken(data.access_token)
-      setAuth(null, data.user)
-      return true
+      const { data } = await refreshSession()
+      if (data?.user) {
+        setAuth(null, data.user)
+        return true
+      }
+      // 跨标签借票分支仅返回新 token 时补拉当前用户信息
+      const me = await api.get('/auth/me')
+      if (me?.data?.user || me?.data?.id) {
+        setAuth(null, me.data.user || me.data)
+        return true
+      }
+      return false
     } catch {
       return false
     }

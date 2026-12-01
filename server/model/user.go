@@ -198,6 +198,16 @@ func UpdatePassword(id int64, password string) error {
 // UpdateUserTx 在事务内更新用户角色与密码（v21.66 P2：消除「角色已改、密码失败」的半成功状态）。
 // role/password 为空表示不修改对应字段。
 func UpdateUserTx(id int64, role, password string) error {
+	// Wave 2 (W2-B4)：bcrypt 计算移出 BEGIN IMMEDIATE 写锁事务，避免阻塞其他并发读写。
+	var passwordHash string
+	if password != "" {
+		hash, err := bcrypt.GenerateFromPassword([]byte(password), bcrypt.DefaultCost)
+		if err != nil {
+			return err
+		}
+		passwordHash = string(hash)
+	}
+
 	tx, err := database.DB.Begin()
 	if err != nil {
 		return err
@@ -210,14 +220,10 @@ func UpdateUserTx(id int64, role, password string) error {
 			return err
 		}
 	}
-	if password != "" {
-		hash, err := bcrypt.GenerateFromPassword([]byte(password), bcrypt.DefaultCost)
-		if err != nil {
-			return err
-		}
+	if passwordHash != "" {
 		if _, err := tx.Exec(
 			"UPDATE users SET password_hash = ?, token_version = token_version + 1, updated_at = CURRENT_TIMESTAMP WHERE id = ?",
-			string(hash), id,
+			passwordHash, id,
 		); err != nil {
 			return err
 		}

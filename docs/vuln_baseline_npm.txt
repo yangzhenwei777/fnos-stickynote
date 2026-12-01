@@ -1,85 +1,24 @@
 # npm 漏洞基线（vuln_gate.py --mode npm 白名单）
-# 生成：2026-08-06 20:50 ｜ 最后更新：2026-11-04（2.3.2 轮新增 15 条 + 公开仓 Dependabot 4 条复核；共 24 条）
+# 生成：2026-08-06 20:50 ｜ 最后更新：2026-11-30（Wave 1 清零：24 条全部根除/撤回，当前在案 0 条）
 # 工具：npm audit --json --registry=https://registry.npmjs.org
 # 更新方式：运行 `npm audit --json --registry=https://registry.npmjs.org | python3 scripts/vuln_gate.py --mode npm --baseline docs/vuln_baseline_npm.txt`（需 npmjs.org 可达）
-# 规则：CI 中 audit 发现的漏洞，凡 GHSA ID 或包名在本文件内的视为"在案挂账"，不阻断；新增才阻断（纪律 6.2）
-# 2026-11-04 公开仓 Dependabot 复核：open 4 条（#14 minimatch / #12 deepmerge / #11 #10 echo/v4）均为既有挂账；
-#   npm 侧两条按 tolerable_risk dismiss（非修复），echo 两条为 Dependabot-only（见《漏洞基线治理台账》§七）。
+# 规则（2026-11-30 强化）：
+#   1. 仅允许登记根因 `GHSA-XXXX-XXXX-XXXX` ID（禁止裸包名白名单，防止掩盖同包未来披露的新 CVE）；
+#   2. `vuln_gate.py` 自动沿 npm `via` 传递链归约到根因 GHSA，只需一条 GHSA 即可覆盖整链；
+#   3. 已修复或上游撤回的条目必须立即删除（纪律附录 E.3）。
 
-# ---- 在案挂账条目 ----
-# 2026-08-13 v21.66（三份审计 P2）：sharp <0.35.0（libvips CVE-2026-33327/33328/35590/35591，high，GHSA-f88m-g3jw-g9cj）
-#   依赖链：@vite-pwa/assets-generator（optionalDependencies）→ sharp → libvips
-#   可达性：vite.config 未启用 pwaAssets 自动生成，sharp 不进构建产物/安装包/浏览器
-#   处置：⏳ 挂账（功能未启用，实际不可达），复核期限 2026-09-30；若启用 pwaAssets 须先升级 sharp>=0.35.0
-#
-# 2026-08-27 v21.81（交付前发版必扫发现）：glob GHSA-5j98-mcp5-4vw2（high，glob CLI -c/--cmd shell 注入）
-#   依赖链：@vue/test-utils（Vitest 测试工具）→ js-beautify → glob@10.4.5；vite-plugin-pwa → workbox-build → glob@11.1.0
-#   可达性：均为构建/测试期工具链，不进 fpk 运行时产物（fpk 只含编译二进制+dist 静态文件）；且利用需显式调用 glob CLI 的 -c 参数，作为库使用不涉及
-#   处置：⏳ 挂账（dev/构建期不可达），复核期限 2026-11-30
-#
-# 2026-08-27 v21.81（交付前发版必扫发现）：nanoid GHSA-2v37-7h3g-55p8（high，custom generators size=0 死循环 DoS）
-#   依赖链：vite → postcss → nanoid@3.3.17
-#   可达性：构建期工具链，不进运行时产物；触发条件为自定义 generator 传 size=0，本项目用默认用法不可达
-#   处置：⏳ 挂账（构建期不可达），复核期限 2026-11-30；随下次 vite 升级自然消化
-#
-# 2026-10-28 2.2.2 轮（导出长图功能交付前发版必扫发现）：deepmerge GHSA-gcqx-w48m-w2h4（low，CVSS 5.3，
-#   CWE-1321 原型污染：mergeObject() 未校验 __proto__/constructor 键）
-#   依赖链：vite-plugin-pwa → workbox-build → @rollup/plugin-node-resolve → deepmerge（4 条 audit 命中同一公告）
-#   可达性：构建期工具链，不进 fpk 运行时产物；merge 输入为项目自身源码与 lock 依赖，无攻击者可控输入面
-#   受影响区间 >=4.2.0 <=4.3.1 —— 上游最新 4.3.1 即区间上界，**无修复版可钉**；
-#   npm 唯一建议为 vite-plugin-pwa 降级 0.2.1（semver major，PWA 能力回退不可取）
-#   处置：⏳ 挂账（dev/构建期不可达 + 无上游修复），复核期限 2027-01-31；随 deepmerge 4.3.2+ 发布或
-#   vite-plugin-pwa/workbox 升级自然消化
-#
-# 历史挂账（vite 5 时代，2026-08-06 B 批次升级后已修复，保留记录备查）：
-#   GHSA-4w7w-66w2-5vf9  vite 构建期路径穿越（dev server 优化依赖）→ ✅已修（vite 8.2.1）
-#   GHSA-67mh-4wv8-2f99  vite launch-editor NTLMv2 泄露（dev server 场景）→ ✅已修（vite 8.2.1）
-#   GHSA-fx2h-pf6j-xcff vite server.fs.deny Windows 绕过（dev server 场景）→ ✅已修（vite 8.2.1）
-#   GHSA-v6wh-96g9-6wx3  esbuild dev server 任意请求（构建期工具）→ ✅已修（esbuild 0.28.1）
+# ---- 历史清理记录（保留备查，不再作为机器豁免） ----
+# 2026-11-30 Wave 1 复核清零（实测 live `npm audit --registry=https://registry.npmjs.org` = 0 vulnerabilities）：
+#   - glob (GHSA-5j98-mcp5-4vw2，原 DUE 2026-11-30)：已于 2.6.6 通过 package.json overrides 锁定 14.0.5 根除 → 删除
+#   - nanoid (GHSA-2v37-7h3g-55p8，原 DUE 2026-11-30)：package-lock 已升至 3.3.20 根除 → 删除
+#   - minimatch (GHSA-g3hv-75wg-m249 及 14 条 ESLint/测试工具链包名，原 DUE 2027-01-31)：已于 2.6.6 通过 overrides 锁定 11.0.8 根除 → 删除
+#   - deepmerge (GHSA-gcqx-w48m-w2h4 / CVE-2026-93753 及 4 条链上包名，原 DUE 2027-01-31)：NVD 与 GitHub Advisory 已正式撤回/驳回（误报，非安全漏洞），npm audit 不再检出 → 删除（同步销账 X11）
+# 2026-10-08 196 轮清零：sharp / @vite-pwa/assets-generator / fast-uri（升 3.1.8）/ dompurify（升 3.4.16）全部根除
+# 2026-09-04 v21.109：@tiptap GHSA-cp6q-959q-f8rh 升 3.31.3 根除
+# 2026-08-06 B 批次：vite 5 / esbuild 4 条历史条目升 vite 8 根除
 
 # ============================================================================
-# 机器可读条目区（v21.91 补 —— 此前本文件 100% 为注释，门禁 load_npm_baseline 读到 0 条，
-# 3 条已挂账漏洞从未真正豁免，属"门禁空转"）
-# 格式：<GHSA-ID 或 包名> | DUE:YYYY-MM-DD | RUNTIME:yes/no | REASON:<接受原因> | OWNER:<责任人>
+# 机器可读条目区（当前 0 条；新增须用根因 GHSA ID + 治理字段）
+# 格式：<GHSA-ID> | DUE:YYYY-MM-DD | RUNTIME:yes/no | REASON:<接受原因> | OWNER:<责任人>
 # 字段约定详见《漏洞基线治理台账.md》
 # ============================================================================
-glob | DUE:2026-11-30 | RUNTIME:no | REASON:构建与测试期工具链(js-beautify/workbox-build)，不进运行时产物；利用需显式调用 glob CLI 的 -c 参数 | OWNER:项目维护者
-GHSA-5j98-mcp5-4vw2 | DUE:2026-11-30 | RUNTIME:no | REASON:同上，glob CLI -c/--cmd 命令注入 | OWNER:项目维护者
-nanoid | DUE:2026-11-30 | RUNTIME:no | REASON:构建期工具链(vite→postcss)，触发需自定义 generator 传 size=0，项目用默认用法不可达 | OWNER:项目维护者
-#
-# ---- 196 轮（2026-10-08）复核结论：全部到期/新增条目已根除，未新增挂账 ----
-# 触发：CI run 37778713645 frontend job红于「9 条新增/到期漏洞」（sharp 与 @vite-pwa/assets-generator 的
-#       豁免 DUE 2026-09-30 已到期 + 7 条新 advisory）。按纪律 6.4「能升级就升级」而非挂账：
-#   1) npm audit fix（仅在既有 ^ 范围内升，package.json 声明零变更）→ 9 条降为 2 条；
-#   2) 余下 2 条为 ajv→fast-uri 链，根因是 npm overrides 把 fast-uri 钉死在 3.1.6（官方要求 >=3.1.8）
-#      → overrides 升到 3.1.8，**npm audit 归零**；dompurify 一并升到 3.4.16（修 IN_PLACE afterSanitize advisory）；
-#   3) 处置纪律：版本已高于 fixed version 的条目（sharp / vite-plugin-pwa / @vite-pwa/assets-generator）
-#      **从基线删除**（纪律 6.2），若将来 audit 再报，由门禁正常阻断并强制复核。
-GHSA-2v37-7h3g-55p8 | DUE:2026-11-30 | RUNTIME:no | REASON:同上，custom generators size=0 死循环 DoS | OWNER:项目维护者
-GHSA-gcqx-w48m-w2h4 | DUE:2027-01-31 | RUNTIME:no | REASON:deepmerge 原型污染，vite-plugin-pwa→workbox-build→@rollup/plugin-node-resolve 构建链；上游 4.3.1 无修复版（区间上界），降级 vite-plugin-pwa 破坏性不可取；构建期无攻击者输入面 | OWNER:项目维护者
-# deepmerge 同公告的 effects 链包名（audit 以链上各包名义各报一条，包名口径须逐条豁免——glob 先例）
-deepmerge | DUE:2027-01-31 | RUNTIME:no | REASON:同上 GHSA-gcqx-w48m-w2h4 | OWNER:项目维护者
-@rollup/plugin-node-resolve | DUE:2027-01-31 | RUNTIME:no | REASON:同上 GHSA-gcqx-w48m-w2h4（依赖 deepmerge 受影响区间） | OWNER:项目维护者
-workbox-build | DUE:2027-01-31 | RUNTIME:no | REASON:同上 GHSA-gcqx-w48m-w2h4（经 @rollup/plugin-node-resolve 链） | OWNER:项目维护者
-vite-plugin-pwa | DUE:2027-01-31 | RUNTIME:no | REASON:同上 GHSA-gcqx-w48m-w2h4（经 workbox-build 链；降级修复方案不可取） | OWNER:项目维护者
-# fast-uri：v21.103 曾用 npm overrides 钉 3.1.6；**196 轮复核发现 3.1.6 自身不可达面已失效**（官方 advisory 要求 >=3.1.8），已把 overrides 升到 3.1.8 根除，挂账条目撤销
-# ---- 2026-11-02 2.3.2 轮（npm audit 公告库新增，全部 dev/构建期；follow-redirects high 已由 npm audit fix 升 1.16.2 根除）----
-# 触发：公共仓 CI frontend job 报 14 条新增（eslint / vite-plugin-pwa / js-beautify 工具链）。
-# 可达性：均为构建、测试、lint 工具链，不进 fpk/桌面运行时产物；运行面仅 axios→follow-redirects（已修复）。
-# 处置：⏳ 挂账（dev/构建期不可达；eslint/vite-plugin-pwa 的修复建议为 semver-major，非本轮安全修复范围），
-#       复核期限 2027-01-31；随上游次版本升级自然消化。
-GHSA-g3hv-75wg-m249 | DUE:2027-01-31 | RUNTIME:no | REASON:minimatch globparts DoS，eslint/vite-plugin-pwa 构建测试链，不进运行时 | OWNER:项目维护者
-minimatch | DUE:2027-01-31 | RUNTIME:no | REASON:同上 GHSA-g3hv-75wg-m249（链上包名口径） | OWNER:项目维护者
-@eslint-community/eslint-utils | DUE:2027-01-31 | RUNTIME:no | REASON:eslint 工具链，构建/测试期；修复建议 eslint 4.0.0 为 semver-major | OWNER:项目维护者
-@eslint/config-array | DUE:2027-01-31 | RUNTIME:no | REASON:同上（minimatch 链） | OWNER:项目维护者
-@eslint/js | DUE:2027-01-31 | RUNTIME:no | REASON:同上（eslint 链） | OWNER:项目维护者
-eslint | DUE:2027-01-31 | RUNTIME:no | REASON:lint 工具链，不进运行时 | OWNER:项目维护者
-eslint-plugin-vue | DUE:2027-01-31 | RUNTIME:no | REASON:lint 工具链，不进运行时 | OWNER:项目维护者
-vue-eslint-parser | DUE:2027-01-31 | RUNTIME:no | REASON:lint 工具链，不进运行时 | OWNER:项目维护者
-@vue/test-utils | DUE:2027-01-31 | RUNTIME:no | REASON:Vitest 测试工具链，不进运行时 | OWNER:项目维护者
-js-beautify | DUE:2027-01-31 | RUNTIME:no | REASON:测试工具链（@vue/test-utils 链） | OWNER:项目维护者
-editorconfig | DUE:2027-01-31 | RUNTIME:no | REASON:测试工具链（js-beautify 链） | OWNER:项目维护者
-@trickfilm400/rollup-plugin-off-main-thread | DUE:2027-01-31 | RUNTIME:no | REASON:vite-plugin-pwa/workbox 构建链，不进运行时 | OWNER:项目维护者
-ejs | DUE:2027-01-31 | RUNTIME:no | REASON:同上（workbox-build 链） | OWNER:项目维护者
-jake | DUE:2027-01-31 | RUNTIME:no | REASON:同上（workbox-build 链） | OWNER:项目维护者
-filelist | DUE:2027-01-31 | RUNTIME:no | REASON:同上（jake 链） | OWNER:项目维护者

@@ -388,7 +388,7 @@ func (s *NoteService) BatchDeleteNotes(userID int64, ids []int64) (int, error) {
 // 客户端据此物理清理本地行并撤销挂账——否则客户端永远留僵尸行、恢复必撞 ENTITY_GONE
 // （真机六轮实锤的回收站不同步根因）。DELETE（软删进回收站）语义不变。
 // 返回 (删除条数, 附件清单, error)；附件清单在删除前收集（fail-closed）。
-func (s *NoteService) EmptyTrash(userID int64) (int, []string, error) {
+func (s *NoteService) EmptyTrash(userID int64, granted ...map[int64]struct{}) (int, []string, error) {
 	// ID、附件、事件和物理删除必须在同一事务中确定，避免并发恢复/新软删造成
 	// “删除集合、PURGE 事件和附件清单”不一致。
 	tx, err := database.DB.Begin()
@@ -397,7 +397,14 @@ func (s *NoteService) EmptyTrash(userID int64) (int, []string, error) {
 	}
 	defer tx.Rollback()
 
-	rows, err := tx.Query(`SELECT id FROM notes WHERE user_id = ? AND deleted_at IS NOT NULL`, userID)
+	query := `SELECT id FROM notes WHERE user_id = ? AND deleted_at IS NOT NULL`
+	args := []interface{}{userID}
+	if len(granted) > 0 {
+		cond, condArgs := model.FolderLockCondition("", userID, granted[0])
+		query += cond
+		args = append(args, condArgs...)
+	}
+	rows, err := tx.Query(query, args...)
 	if err != nil {
 		return 0, nil, err
 	}
@@ -437,9 +444,12 @@ func (s *NoteService) EmptyTrash(userID int64) (int, []string, error) {
 		if err := s.outboxNote(tx, id, syncspec.OperationPurge); err != nil {
 			return 0, nil, err
 		}
-	}
-	if _, err := tx.Exec(`DELETE FROM notes WHERE user_id = ? AND deleted_at IS NOT NULL`, userID); err != nil {
-		return 0, nil, err
+		// Wave 3 (W3-B4)：显式级联清理 note_history / note_shares，避免无 CASCADE 的旧库残留孤儿行。
+		_, _ = tx.Exec(`DELETE FROM note_history WHERE note_id = ?`, id)
+		_, _ = tx.Exec(`DELETE FROM note_shares WHERE note_id = ?`, id)
+		if _, err := tx.Exec(`DELETE FROM notes WHERE id = ? AND user_id = ? AND deleted_at IS NOT NULL`, id, userID); err != nil {
+			return 0, nil, err
+		}
 	}
 	if err := tx.Commit(); err != nil {
 		return 0, nil, err
@@ -468,6 +478,9 @@ func (s *NoteService) PermanentDelete(id, userID int64) error {
 	if err := s.outboxNote(tx, id, syncspec.OperationPurge); err != nil {
 		return err
 	}
+	// Wave 3 (W3-B4)：显式级联清理 note_history / note_shares。
+	_, _ = tx.Exec(`DELETE FROM note_history WHERE note_id = ?`, id)
+	_, _ = tx.Exec(`DELETE FROM note_shares WHERE note_id = ?`, id)
 	if _, err := tx.Exec(
 		`DELETE FROM notes WHERE id = ? AND user_id = ? AND deleted_at IS NOT NULL`, id, userID); err != nil {
 		return err

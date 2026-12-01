@@ -93,11 +93,12 @@ export default defineConfig(({ mode }) => ({
         navigateFallbackDenylist: [/\/api\//, /\/uploads\//],
         runtimeCaching: [
           {
-            urlPattern: /^\/api\//,
+            // Wave 4 (W4-P2)：Workbox 正则匹配完整 url.href，原 /^\/api\// 恒不命中；改用 url.pathname 精准匹配（兼容根路径与 /app/<name>/ 子路径）。
+            urlPattern: ({ url }) => /\/api\//.test(url.pathname),
             handler: 'NetworkOnly'
           },
           {
-            urlPattern: /^\/uploads\//,
+            urlPattern: ({ url }) => /\/uploads\//.test(url.pathname),
             handler: 'NetworkOnly'
           }
         ]

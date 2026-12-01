@@ -146,7 +146,15 @@ func ConfirmTOTP(c *gin.Context) {
 		return
 	}
 
-	// v21.58 P3 审计修复：totp_enabled=1 与恢复码生成合并**同一事务**——
+	// Wave 2 (W2-B4)：先在事务外完成 8 次 bcrypt 哈希计算，避免持 BEGIN IMMEDIATE 写锁长耗时阻塞全库。
+	recoveryCodes, recoveryHashes, err := generateRecoveryCodePairs()
+	if err != nil {
+		logger.Error("ConfirmTOTP: failed to generate recovery codes for user %d: %v", u.ID, err)
+		c.JSON(http.StatusInternalServerError, gin.H{"error": "生成恢复码失败"})
+		return
+	}
+
+	// v21.58 P3 审计修复：totp_enabled=1 与恢复码写入合并**同一事务**——
 	// 全部成功才提交并返回恢复码；任一失败整体回滚，杜绝
 	// "恢复码已生成但 totp_enabled=0" 或 "UI 显示已开启但库中未保存" 的半状态。
 	tx, err := database.DB.Begin()
@@ -163,9 +171,8 @@ func ConfirmTOTP(c *gin.Context) {
 		return
 	}
 
-	recoveryCodes, err := insertRecoveryCodesTx(tx, u.ID)
-	if err != nil {
-		logger.Error("ConfirmTOTP: failed to generate recovery codes for user %d: %v", u.ID, err)
+	if err := insertRecoveryCodePairsTx(tx, u.ID, recoveryHashes); err != nil {
+		logger.Error("ConfirmTOTP: failed to store recovery codes for user %d: %v", u.ID, err)
 		c.JSON(http.StatusInternalServerError, gin.H{"error": "生成恢复码失败"})
 		return
 	}
@@ -431,17 +438,17 @@ func issueTOTPLoginResponse(c *gin.Context, u *model.User, remember bool) {
 
 // ---- 恢复码 ----
 
-// insertRecoveryCodesTx 在**传入事务**内生成并写入 8 个恢复码（v21.58 P4 审计修复）：
-// rand.Read/插入错误必须上报（否则 UI 显示恢复码但库中未存）；任一失败由调用方整体回滚。
-// 供 generateRecoveryCodes（独立事务）与 ConfirmTOTP（与 totp_enabled 合并事务）复用。
-func insertRecoveryCodesTx(tx *sql.Tx, userID int64) ([]string, error) {
+// generateRecoveryCodePairs 在事务外生成 8 个恢复码及其 bcrypt 哈希（Wave 2 W2-B4）：
+// 杜绝在 BEGIN IMMEDIATE 写锁内串行执行 8 次 bcrypt 阻塞其他读写请求。
+func generateRecoveryCodePairs() ([]string, []string, error) {
 	codes := make([]string, recoveryCodeCnt)
+	hashes := make([]string, recoveryCodeCnt)
 	seen := map[string]bool{}
 	for i := 0; i < recoveryCodeCnt; i++ {
 		for {
 			b := make([]byte, 8)
 			if _, err := rand.Read(b); err != nil {
-				return nil, fmt.Errorf("generate recovery code: %w", err)
+				return nil, nil, fmt.Errorf("generate recovery code: %w", err)
 			}
 			code := hex.EncodeToString(b)[:recoveryCodeLen]
 			if seen[code] {
@@ -450,28 +457,51 @@ func insertRecoveryCodesTx(tx *sql.Tx, userID int64) ([]string, error) {
 			seen[code] = true
 			hash, err := bcrypt.GenerateFromPassword([]byte(code), bcrypt.DefaultCost)
 			if err != nil {
-				return nil, fmt.Errorf("hash recovery code: %w", err)
-			}
-			if _, err := tx.Exec(
-				"INSERT INTO totp_recovery (user_id, code_hash) VALUES (?, ?)", userID, string(hash)); err != nil {
-				return nil, fmt.Errorf("store recovery code: %w", err)
+				return nil, nil, fmt.Errorf("hash recovery code: %w", err)
 			}
 			codes[i] = code
+			hashes[i] = string(hash)
 			break
 		}
+	}
+	return codes, hashes, nil
+}
+
+// insertRecoveryCodePairsTx 在传入事务内仅执行纯 SQL 写入（无 CPU 密集哈希）。
+func insertRecoveryCodePairsTx(tx *sql.Tx, userID int64, hashes []string) error {
+	for _, hash := range hashes {
+		if _, err := tx.Exec(
+			"INSERT INTO totp_recovery (user_id, code_hash) VALUES (?, ?)", userID, hash); err != nil {
+			return fmt.Errorf("store recovery code: %w", err)
+		}
+	}
+	return nil
+}
+
+// insertRecoveryCodesTx 保留供既有单测调用；生产路径（ConfirmTOTP/generateRecoveryCodes）均在事务外计算 bcrypt。
+func insertRecoveryCodesTx(tx *sql.Tx, userID int64) ([]string, error) {
+	codes, hashes, err := generateRecoveryCodePairs()
+	if err != nil {
+		return nil, err
+	}
+	if err := insertRecoveryCodePairsTx(tx, userID, hashes); err != nil {
+		return nil, err
 	}
 	return codes, nil
 }
 
 func generateRecoveryCodes(userID int64) ([]string, error) {
+	codes, hashes, err := generateRecoveryCodePairs()
+	if err != nil {
+		return nil, err
+	}
 	tx, err := database.DB.Begin()
 	if err != nil {
 		return nil, fmt.Errorf("begin recovery codes: %w", err)
 	}
 	defer tx.Rollback()
 
-	codes, err := insertRecoveryCodesTx(tx, userID)
-	if err != nil {
+	if err := insertRecoveryCodePairsTx(tx, userID, hashes); err != nil {
 		return nil, err
 	}
 	if err := tx.Commit(); err != nil {
@@ -481,43 +511,40 @@ func generateRecoveryCodes(userID int64) ([]string, error) {
 }
 
 func matchRecoveryCode(userID int64, code string) bool {
-	// v21.58 P3 审计修复：原子消费——事务 + 条件 UPDATE（WHERE id=? AND used=0）
-	// + RowsAffected==1 才视为消费成功，杜绝并发下同一恢复码被使用两次（TOCTOU）。
-	tx, err := database.DB.Begin()
-	if err != nil {
-		return false
+	// Wave 2 (W2-B4)：先在事务外读取候选哈希并立即关闭 rows，在无锁状态下比对 bcrypt，
+	// 命中后用单条原子条件 UPDATE（WHERE id=? AND user_id=? AND used=0）+ RowsAffected==1 消费，
+	// 既保留并发一次性消费语义（8 并发恰 1 成功），又彻底消除写锁内 bcrypt 与持未关闭 rows 发写语句。
+	type candidate struct {
+		id   int64
+		hash string
 	}
-	defer tx.Rollback()
-
-	rows, err := tx.Query(
+	rows, err := database.DB.Query(
 		"SELECT id, code_hash FROM totp_recovery WHERE user_id = ? AND used = 0", userID,
 	)
 	if err != nil {
 		return false
 	}
-	defer rows.Close()
+	var cands []candidate
 	for rows.Next() {
-		var id int64
-		var hash string
-		if err := rows.Scan(&id, &hash); err != nil {
+		var c candidate
+		if err := rows.Scan(&c.id, &c.hash); err != nil {
 			continue
 		}
-		if bcrypt.CompareHashAndPassword([]byte(hash), []byte(code)) != nil {
+		cands = append(cands, c)
+	}
+	rows.Close()
+
+	for _, c := range cands {
+		if bcrypt.CompareHashAndPassword([]byte(c.hash), []byte(code)) != nil {
 			continue
 		}
-		result, err := tx.Exec(
-			"UPDATE totp_recovery SET used = 1 WHERE id = ? AND user_id = ? AND used = 0", id, userID)
+		result, err := database.DB.Exec(
+			"UPDATE totp_recovery SET used = 1 WHERE id = ? AND user_id = ? AND used = 0", c.id, userID)
 		if err != nil {
 			return false
 		}
 		affected, err := result.RowsAffected()
-		if err != nil || affected != 1 {
-			return false // 已被并发请求消费 → 本次失败
-		}
-		if err := tx.Commit(); err != nil {
-			return false
-		}
-		return true
+		return err == nil && affected == 1
 	}
 	return false
 }

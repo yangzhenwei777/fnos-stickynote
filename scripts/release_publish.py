@@ -19,7 +19,6 @@
 4) 真实发布需要 GITHUB_TOKEN 或 GH_TOKEN；令牌只从环境变量读取，不落日志。
 """
 import argparse
-import base64
 import hashlib
 import json
 import os
@@ -46,7 +45,7 @@ def github_request(method, url, token, headers=None, body=None, timeout=300):
     if headers:
         all_headers.update(headers)
     if token:
-        all_headers["Authorization"] = "Basic " + base64.b64encode(token.encode()).decode()
+        all_headers["Authorization"] = f"Bearer {token}"
     request = urllib.request.Request(url, data=body, method=method, headers=all_headers)
     with urllib.request.urlopen(request, timeout=timeout) as response:
         raw = response.read()
@@ -115,8 +114,6 @@ def main():
                         problems.append(f"SHA mismatch: {rel}")
                 elif rel != path.name:
                     problems.append(f"asset not listed in SHA256SUMS: {rel}")
-            if path.name not in expected and path.name != "SHA256SUMS.txt":
-                problems.append("SHA256SUMS does not list itself")
 
     if problems:
         for item in problems:
@@ -151,10 +148,14 @@ def main():
         name = path.name
         escaped = urllib.parse.quote(name)
         url = f"https://uploads.github.com/repos/{args.repo}/releases/{release_id}/assets?name={escaped}"
+        size = path.stat().st_size
         with path.open("rb") as body:
             github_request(
                 "POST", url, token,
-                {"Content-Type": "application/octet-stream"},
+                {
+                    "Content-Type": "application/octet-stream",
+                    "Content-Length": str(size),
+                },
                 body,
                 timeout=1800,
             )

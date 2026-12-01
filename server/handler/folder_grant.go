@@ -122,6 +122,35 @@ func respondFolderLocked(c *gin.Context) {
 	c.JSON(http.StatusLocked, gin.H{"error": "文件夹已加密，请先解锁", "code": "FOLDER_LOCKED"})
 }
 
+// ensureNoteUnlocked 笔记级文件夹访问锁统一守卫（Wave 2 W2-B2）。
+// 返回 true 表示允许继续；若所属文件夹已锁未授权（423）或 DB 异常（500）则直接写响应并返回 false。
+func ensureNoteUnlocked(c *gin.Context, noteID int64, includeTrashed bool) bool {
+	uidAny, _ := c.Get("userID")
+	uid, ok := uidAny.(int64)
+	if !ok || uid <= 0 {
+		respondFolderLocked(c)
+		return false
+	}
+	var (
+		locked bool
+		err    error
+	)
+	if includeTrashed {
+		locked, err = model.FolderLockedForAnyNote(noteID, uid, folderGrants(c))
+	} else {
+		locked, err = model.FolderLockedForNote(noteID, uid, folderGrants(c))
+	}
+	if err != nil {
+		c.JSON(http.StatusInternalServerError, gin.H{"error": "校验文件夹权限失败"})
+		return false
+	}
+	if locked {
+		respondFolderLocked(c)
+		return false
+	}
+	return true
+}
+
 // issueFolderGrant 为已验证密码的文件夹签发本会话授权令牌。
 func issueFolderGrant(c *gin.Context, folderID int64, hash string) (string, time.Time, error) {
 	uidAny, _ := c.Get("userID")

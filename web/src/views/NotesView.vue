@@ -77,9 +77,16 @@
             <div class="note-item-dot" />
           </div>
           <div
+            v-if="note.highlight"
             class="note-item-preview"
             v-html="noteHighlight(note)"
           />
+          <div
+            v-else
+            class="note-item-preview"
+          >
+            {{ notePreviewText(note) }}
+          </div>
         </div>
         <!-- 滚动续载尾部两态：仅已有数据时渲染（空态/错误态沿用下方既有分支） -->
         <div
@@ -230,8 +237,9 @@
                         >
                           <el-icon><CopyDocument /></el-icon>复制到
                         </el-dropdown-item>
-                        <!-- 2.5.0 版本历史（加密笔记无历史快照，解锁后置灰） -->
+                        <!-- 2.5.0 版本历史（加密笔记无历史快照，解锁后置灰；桌面端未接线隐藏，Wave 2 W2-F3） -->
                         <el-dropdown-item
+                          v-if="!IS_DESKTOP"
                           command="history"
                           divided
                           :disabled="currentNote.is_encrypted"
@@ -413,9 +421,16 @@
                   {{ note.title || '无标题' }}
                 </div>
                 <div
+                  v-if="note.highlight"
                   class="recent-note-preview"
                   v-html="noteHighlight(note)"
                 />
+                <div
+                  v-else
+                  class="recent-note-preview"
+                >
+                  {{ notePreviewText(note) }}
+                </div>
                 <div class="recent-note-footer">
                   <!-- v21.115（用户需求）：最近笔记时间隐藏；footer 内编辑按钮保留 -->
                   <div
@@ -537,7 +552,7 @@ const {
   saveStatus, markDirty, syncBaselineContent,
   sanitizedContent, previewSanitizedContent,
   noteOutline, scrollToOutlineHeading, outlineScrolling, onOutlineScroll, onOutlineWheel,
-  viewContentRef, notePreviewContentRef, noteHighlight,
+  viewContentRef, notePreviewContentRef, noteHighlight, notePreviewText,
   createNewNote, handleImportFile, selectNote, enterEditMode, togglePreview, quickEditNote,
   handleViewAction, showPasswordDialog,
   folderPickerVisible, folderPickerTitle, folderPickerLoading, handleFolderPick,

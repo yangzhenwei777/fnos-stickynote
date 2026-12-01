@@ -13,6 +13,8 @@ import (
 	"context"
 	"errors"
 	"log"
+	"sync"
+	"sync/atomic"
 	"time"
 
 	"stickynote-desktop/localauth"
@@ -39,6 +41,27 @@ var ErrNeedRelogin = errors.New("本机登录凭据已失效，请重新登录")
 // 「关机后调度器仍未在预期时限内退出」的最后一个阻塞点：
 // 即使 ctx 已广播，排队者仍要等持锁者跑完整个网络往返。
 var exchangeMu = make(chan struct{}, 1)
+
+// Wave 3 (W3-D2)：锁外单飞重试追踪——防止并发入口重复消费同一张一次性 refresh 令牌，
+// 同时让 shutdown 的 waitExchangeDrain 能感知并等待在途重试落盘完成。
+var (
+	retryExchangeActive atomic.Bool
+	retryExchangeWG     sync.WaitGroup
+)
+
+// waitRetryExchangeDrain 等待在途后台换票重试收敛（供 gracefulShutdown 调用）。
+func waitRetryExchangeDrain(timeout time.Duration) {
+	done := make(chan struct{})
+	go func() {
+		retryExchangeWG.Wait()
+		close(done)
+	}()
+	select {
+	case <-done:
+	case <-time.After(timeout):
+		log.Printf("[shutdown] 换票后台重试仍在途（>%s），放弃等待", timeout)
+	}
+}
 
 // lockExchange 可取消地取换票锁。
 // 返回 false = ctx 已取消（关机/换代路径），调用方应立即放弃而不是排队干等。
@@ -196,28 +219,33 @@ func ensureAccessCtx(ctx context.Context, attachDir string) (bool, error) {
 	// 正确性不受影响（重试用的仍是同一张封存票，CAS 语义不变），
 	// 但换票锁的最坏持有时间从 31s 降到 15s。
 	if rerr != nil && !errors.Is(rerr, synclocal.ErrAuthRevoked) && ctx.Err() == nil {
-		log.Printf("[auth] 换票网络失败，释放换票锁后台重试一次（不阻塞其他入口）")
+		log.Printf("[auth] 换票网络失败，释放换票锁后台单飞重试一次（不阻塞其他入口）")
 		unlockExchange()
 		retryLocked = false
-		defer func() {
-			// 后台重试期间不再持锁；若它拿到了票，顺手补挂到 worker 上。
-			time.Sleep(time.Second)
-			retryCtx, cancelRetry := context.WithTimeout(context.WithoutCancel(ctx), 15*time.Second)
-			a2, r2, err2 := synclocal.RefreshCtx(retryCtx, sess.ServerURL, refreshToken)
-			cancelRetry()
-			if err2 == nil {
-				if e := localauth.SaveRefreshCAS(database.DB, r2, expectSealed); e != nil {
-					log.Printf("[auth] 换票后台重试成功但 CAS 落盘失败: %v", e)
-					return
+		if retryExchangeActive.CompareAndSwap(false, true) {
+			retryExchangeWG.Add(1)
+			go func() {
+				defer retryExchangeWG.Done()
+				defer retryExchangeActive.Store(false)
+				// 后台单飞重试：其他并发入口不会重发同一张旧票，且关机 waitRetryExchangeDrain 会等待其落盘。
+				time.Sleep(time.Second)
+				retryCtx, cancelRetry := context.WithTimeout(context.WithoutCancel(ctx), 15*time.Second)
+				a2, r2, err2 := synclocal.RefreshCtx(retryCtx, sess.ServerURL, refreshToken)
+				cancelRetry()
+				if err2 == nil {
+					if e := localauth.SaveRefreshCAS(database.DB, r2, expectSealed); e != nil {
+						log.Printf("[auth] 换票后台重试成功但 CAS 落盘失败: %v", e)
+						return
+					}
+					if w := workerPtr(); w != nil {
+						w.SetToken(a2)
+					}
+					log.Printf("[auth] 换票后台重试成功（弱网自愈）")
+				} else {
+					log.Printf("[auth] 换票后台重试仍失败（保留本机凭据，等待下一轮）: %v", err2)
 				}
-				if w := workerPtr(); w != nil {
-					w.SetToken(a2)
-				}
-				log.Printf("[auth] 换票后台重试成功（弱网自愈）")
-			} else {
-				log.Printf("[auth] 换票后台重试仍失败（保留本机凭据，等待下一轮）: %v", err2)
-			}
-		}()
+			}()
+		}
 	}
 	if rerr != nil {
 		if errors.Is(rerr, synclocal.ErrAuthRevoked) {

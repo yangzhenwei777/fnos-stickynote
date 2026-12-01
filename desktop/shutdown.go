@@ -126,6 +126,7 @@ func gracefulShutdown() {
 	// 代价：关窗最多多等 15s（仅当换票恰好在途）。正确性优先——一次必然掉登录
 	// 比一次 15s 的关机延迟严重得多（v21.213 已确立该取舍）。
 	waitExchangeDrain(16 * time.Second)
+	waitRetryExchangeDrain(16 * time.Second)
 
 	stopScheduler()
 

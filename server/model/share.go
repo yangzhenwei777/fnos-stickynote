@@ -150,8 +150,9 @@ func ResolveShareToken(token string) (*SharedNote, error) {
 	err := database.DB.QueryRow(
 		"SELECT s.id, n.title, n.content, n.tags, n.updated_at "+
 			"FROM note_shares s JOIN notes n ON n.id = s.note_id "+
+			"LEFT JOIN note_folders f ON f.id = n.folder_id AND f.user_id = n.user_id "+
 			"WHERE s.token_hash = ? AND s.revoked_at IS NULL AND s.expires_at > CURRENT_TIMESTAMP "+
-			"AND n.deleted_at IS NULL AND n.is_encrypted = 0",
+			"AND n.deleted_at IS NULL AND n.is_encrypted = 0 AND COALESCE(f.is_encrypted, 0) = 0",
 		shareTokenHash(token),
 	).Scan(&shareID, &note.Title, &note.Content, &note.Tags, &note.UpdatedAt)
 	if err == sql.ErrNoRows {

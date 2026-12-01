@@ -165,11 +165,14 @@ export function useAutoSave(currentNote, currentTagInput, isDirty, applySavedToL
   }
 
   function saveNote(showToast = true, encryptPassword = '') {
-    return enqueueSave(() => performSaveNote(showToast, encryptPassword))
+    // Wave 2 (W2-F5)：入队瞬间锁定目标笔记 ID，避免排队期间切换笔记后误存新笔记。
+    const targetId = currentNote.value?.id
+    return enqueueSave(() => performSaveNote(showToast, encryptPassword, targetId))
   }
 
-  async function performSaveNote(showToast = true, encryptPassword = '') {
+  async function performSaveNote(showToast = true, encryptPassword = '', targetId = undefined) {
     if (!currentNote.value) return
+    if (targetId !== undefined && currentNote.value.id !== targetId) return
     // v21.85：保存前强制同步编辑器防抖窗口内的最新内容（预览态无编辑器时回退现值）
     if (typeof ensureFreshContent === 'function') {
       const fresh = ensureFreshContent()
@@ -330,6 +333,8 @@ export function useAutoSave(currentNote, currentTagInput, isDirty, applySavedToL
         autoSaveTimer = setTimeout(() => saveNote(false), AUTO_SAVE_DELAY)
         return false
       }
+      clearTimeout(draftTimer)
+      isDirty.value = false
       await clearDraft(prevNote.id)
       saveStatus.value = 'saved'
       clearTimeout(savedHideTimer)

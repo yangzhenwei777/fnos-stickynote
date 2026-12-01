@@ -444,6 +444,7 @@
                 <el-button
                   text
                   :icon="Delete"
+                  @click.stop
                 />
               </template>
             </el-popconfirm>

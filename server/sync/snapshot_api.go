@@ -57,8 +57,8 @@ func SnapshotCreate(c *gin.Context) {
 	}
 }
 
-// loadSnapshotForActor 归属校验：本人或 admin。
-func loadSnapshotForActor(c *gin.Context) (*model.SyncSnapshot, bool) {
+// loadSnapshotForActor 归属校验：allowAdmin=true 时允许 admin 运维查看状态；下载路径必须严格仅限本人（Wave 2 W2-B1 D1）。
+func loadSnapshotForActor(c *gin.Context, allowAdmin bool) (*model.SyncSnapshot, bool) {
 	uid, ok, isAdmin := snapshotActor(c)
 	if !ok {
 		c.JSON(http.StatusUnauthorized, gin.H{"error": "未登录"})
@@ -69,7 +69,7 @@ func loadSnapshotForActor(c *gin.Context) (*model.SyncSnapshot, bool) {
 		c.JSON(http.StatusNotFound, gin.H{"error": "SNAPSHOT_NOT_FOUND"})
 		return nil, false
 	}
-	if s.UserID != uid && !isAdmin {
+	if s.UserID != uid && !(allowAdmin && isAdmin) {
 		// 不区分"不存在/无权限"（防快照 id 枚举 oracle），统一 404。
 		c.JSON(http.StatusNotFound, gin.H{"error": "SNAPSHOT_NOT_FOUND"})
 		return nil, false
@@ -77,9 +77,9 @@ func loadSnapshotForActor(c *gin.Context) (*model.SyncSnapshot, bool) {
 	return s, true
 }
 
-// SnapshotStatus 构建进度/就绪元数据。
+// SnapshotStatus 构建进度/就绪元数据（本人或 admin 运维可查）。
 func SnapshotStatus(c *gin.Context) {
-	s, ok := loadSnapshotForActor(c)
+	s, ok := loadSnapshotForActor(c, true)
 	if !ok {
 		return
 	}
@@ -98,9 +98,9 @@ func SnapshotStatus(c *gin.Context) {
 	c.JSON(http.StatusOK, body)
 }
 
-// SnapshotDownload READY zip 流式下载（本人）。
+// SnapshotDownload READY zip 流式下载（严格仅限本人，Wave 2 W2-B1 D1）。
 func SnapshotDownload(c *gin.Context) {
-	s, ok := loadSnapshotForActor(c)
+	s, ok := loadSnapshotForActor(c, false)
 	if !ok {
 		return
 	}

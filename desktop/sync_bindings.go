@@ -964,6 +964,7 @@ func (l *LocalService) bootstrapNowCtx(ctx context.Context) (map[string]any, err
 	// ⚠ 持锁期间**不得**再调ensureAccess（它自己也要取这把锁 → 死锁）。
 	// 此时 worker 已带票（函数开头已校验），换票需求已由调度轮/登录路径满足。
 
+	takeoverDone := false
 	if syncScheduler != nil {
 		waitCtx := ctx
 		if waitCtx == nil {
@@ -983,6 +984,13 @@ func (l *LocalService) bootstrapNowCtx(ctx context.Context) (map[string]any, err
 			rebindAccess = w.AccessToken()
 		}
 		detached := detachWorkerForSwap()
+		// Wave 3 (W3-D1)：引入 takeoverDone 守卫，无论后续 rn.RunCtx / OpenGenDB 等任一步骤失败提前返回，
+		// 均自动按原 sess/rebindAccess 重挂已摘除的 worker，彻底杜绝后台同步永久停摆。
+		defer func() {
+			if !takeoverDone && detached {
+				mountWorker(sess, rebindAccess, l.uploadDir)
+			}
+		}()
 		// ③ 最后等它真正退出
 		//
 		// ⭐ v21.218（212 实机深度核查·**恢复 fail-safe，但保留首登豁免**）：
@@ -1017,9 +1025,6 @@ func (l *LocalService) bootstrapNowCtx(ctx context.Context) (map[string]any, err
 			// 下一轮 maybeAutoBootstrap 条件仍成立 ⇒ 会自动重试，不是永久放弃。
 			log.Printf("[bootstrap] 在途同步轮未在 %s 内收尾，本次换代中止（不强关旧库，避免 database is closed；下一轮自动重试）",
 				swapWaitBudget)
-			// worker 指针已摘，必须先挂回去，否则调度器后续轮次会因无 worker 全程早退。
-			// 带原票重挂（rebindAccess），避免把在线态降级成需惰性换票。
-			mountWorker(sess, rebindAccess, l.uploadDir)
 			return map[string]any{"error": "同步轮尚未结束，全量同步已推迟到下一轮，请稍后重试",
 				"bootstrap_deferred": true}, errors.New("bootstrap deferred: scheduler round still in flight")
 		}
@@ -1105,6 +1110,7 @@ func (l *LocalService) bootstrapNowCtx(ctx context.Context) (map[string]any, err
 		log.Printf("[bootstrap] 旧代句柄保留不关（防前端绑定调用撞已关闭句柄；关机统一回收）")
 	}
 	setWorker(synclocal.NewWorker(newDB, synclocal.NewClient(sess.ServerURL, sess.AccessToken, sess.DeviceID)))
+	takeoverDone = true
 	workerPtr().AttachDir = l.uploadDir
 	l.deviceID = sess.DeviceID
 	l.sessionRestored = true

@@ -197,7 +197,7 @@ const POSTER_CSS = `
 .note-poster .hljs-section,.note-poster .hljs-doctag,.note-poster .hljs-type,.note-poster .hljs-name{color:#cf222e;}
 .note-poster .hljs-string,.note-poster .hljs-title.class_,.note-poster .hljs-title.function_,
 .note-poster .hljs-attr,.note-poster .hljs-attribute,.note-poster .hljs-symbol,.note-poster .hljs-addition{color:#0a3069;}
-.note-poster .hljs-title,.note-poster .hljs-title_,{color:#953800;}
+.note-poster .hljs-title,.note-poster .hljs-title_{color:#953800;}
 .note-poster .hljs-comment,.note-poster .hljs-quote,.note-poster .hljs-deletion{color:#6e7781;font-style:italic;}
 .note-poster .hljs-number,.note-poster .hljs-regexp,.note-poster .hljs-variable,
 .note-poster .hljs-template-variable,.note-poster .hljs-built_in{color:#0550ae;}

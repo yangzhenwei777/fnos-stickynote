@@ -41,17 +41,27 @@ func FolderLockCondition(prefix string, userID int64, granted map[int64]struct{}
 	return sql, args
 }
 
-// FolderLockedForNote 判断笔记是否属于「锁定且本会话未解锁」的文件夹。
+// FolderLockedForNote 判断活跃笔记是否属于「锁定且本会话未解锁」的文件夹。
 func FolderLockedForNote(noteID, userID int64, granted map[int64]struct{}) (bool, error) {
+	return folderLockedForNote(noteID, userID, granted, false)
+}
+
+// FolderLockedForAnyNote 判断任意状态笔记（含回收站软删）是否属于「锁定且本会话未解锁」的文件夹（Wave 2 W2-B2）。
+func FolderLockedForAnyNote(noteID, userID int64, granted map[int64]struct{}) (bool, error) {
+	return folderLockedForNote(noteID, userID, granted, true)
+}
+
+func folderLockedForNote(noteID, userID int64, granted map[int64]struct{}, includeTrashed bool) (bool, error) {
 	var fid sql.NullInt64
 	var locked int
-	err := database.DB.QueryRow(
-		`SELECT n.folder_id, COALESCE(f.is_encrypted, 0)
+	q := `SELECT n.folder_id, COALESCE(f.is_encrypted, 0)
 		   FROM notes n
 		   LEFT JOIN note_folders f ON f.id = n.folder_id AND f.user_id = n.user_id
-		  WHERE n.id = ? AND n.user_id = ? AND n.deleted_at IS NULL`,
-		noteID, userID,
-	).Scan(&fid, &locked)
+		  WHERE n.id = ? AND n.user_id = ?`
+	if !includeTrashed {
+		q += ` AND n.deleted_at IS NULL`
+	}
+	err := database.DB.QueryRow(q, noteID, userID).Scan(&fid, &locked)
 	if err != nil {
 		if errors.Is(err, sql.ErrNoRows) {
 			return false, nil
@@ -63,6 +73,29 @@ func FolderLockedForNote(noteID, userID int64, granted map[int64]struct{}) (bool
 	}
 	_, ok := granted[fid.Int64]
 	return !ok, nil
+}
+
+// AnyFolderLockedForNotes 判断批量笔记 ID 中是否存在任一篇属于「锁定且本会话未解锁」的文件夹（fail-closed，Wave 2 W2-B2）。
+func AnyFolderLockedForNotes(noteIDs []int64, userID int64, granted map[int64]struct{}) (bool, error) {
+	if len(noteIDs) == 0 {
+		return false, nil
+	}
+	ph := make([]string, len(noteIDs))
+	args := make([]interface{}, 0, len(noteIDs)+1)
+	args = append(args, userID)
+	for i, id := range noteIDs {
+		ph[i] = "?"
+		args = append(args, id)
+	}
+	sub, subArgs := lockedFolderSubquery(userID, granted)
+	args = append(args, subArgs...)
+	var cnt int
+	q := "SELECT COUNT(*) FROM notes WHERE user_id = ? AND deleted_at IS NULL AND id IN (" +
+		strings.Join(ph, ",") + ") AND folder_id IN " + sub
+	if err := database.DB.QueryRow(q, args...).Scan(&cnt); err != nil {
+		return false, err
+	}
+	return cnt > 0, nil
 }
 
 // LockedNoteCount 统计因文件夹锁定而未导出的笔记数（导出全部响应头提示用）。

@@ -216,53 +216,67 @@ func getNoteHistory(tx *sql.Tx, userID, noteID, historyID int64) (*NoteHistory, 
 }
 
 // SnapshotRecentNotes 为「有更新但尚未快照」的非加密笔记补一条自动快照（hash 去重）。
+// Wave 4 (W4-P1)：按 updated_at 降序分页向后扫描，避免前 200 条哈希未变的笔记陷入永久重复扫描饥饿。
 func SnapshotRecentNotes(limit int) (int, error) {
 	if limit <= 0 || limit > 1000 {
 		limit = 200
 	}
-	rows, err := database.DB.Query(`
-		SELECT n.id, n.user_id FROM notes n
-		LEFT JOIN (SELECT note_id, MAX(created_at) AS last_at FROM note_history GROUP BY note_id) h ON h.note_id = n.id
-		WHERE n.deleted_at IS NULL AND n.is_encrypted = 0
-		  AND (h.last_at IS NULL OR n.updated_at > h.last_at)
-		ORDER BY n.updated_at DESC LIMIT ?`, limit)
-	if err != nil {
-		return 0, err
-	}
 	type candidate struct{ noteID, userID int64 }
-	var list []candidate
-	for rows.Next() {
-		var c candidate
-		if err := rows.Scan(&c.noteID, &c.userID); err != nil {
-			rows.Close()
-			return 0, err
-		}
-		list = append(list, c)
-	}
-	rows.Close()
-
 	inserted := 0
-	for _, c := range list {
-		tx, err := database.DB.Begin()
+	offset := 0
+	const maxScan = 1000
+	for inserted < limit && offset < maxScan {
+		rows, err := database.DB.Query(`
+			SELECT n.id, n.user_id FROM notes n
+			LEFT JOIN (SELECT note_id, MAX(created_at) AS last_at FROM note_history GROUP BY note_id) h ON h.note_id = n.id
+			WHERE n.deleted_at IS NULL AND n.is_encrypted = 0
+			  AND (h.last_at IS NULL OR n.updated_at > h.last_at)
+			ORDER BY n.updated_at DESC, n.id DESC LIMIT ? OFFSET ?`, limit, offset)
 		if err != nil {
-			logger.Error("SnapshotRecentNotes begin note=%d: %v", c.noteID, err)
-			continue
+			return inserted, err
 		}
-		ok, err := CaptureNoteHistoryTx(tx, c.noteID, c.userID, HistorySourceAuto)
-		if err != nil {
-			_ = tx.Rollback()
-			logger.Error("SnapshotRecentNotes capture note=%d: %v", c.noteID, err)
-			continue
+		var list []candidate
+		for rows.Next() {
+			var c candidate
+			if err := rows.Scan(&c.noteID, &c.userID); err != nil {
+				rows.Close()
+				return inserted, err
+			}
+			list = append(list, c)
 		}
-		if !ok {
-			_ = tx.Rollback()
-			continue
+		rows.Close()
+		if len(list) == 0 {
+			break
 		}
-		if err := tx.Commit(); err != nil {
-			logger.Error("SnapshotRecentNotes commit note=%d: %v", c.noteID, err)
-			continue
+		for _, c := range list {
+			if inserted >= limit {
+				break
+			}
+			tx, err := database.DB.Begin()
+			if err != nil {
+				logger.Error("SnapshotRecentNotes begin note=%d: %v", c.noteID, err)
+				continue
+			}
+			ok, err := CaptureNoteHistoryTx(tx, c.noteID, c.userID, HistorySourceAuto)
+			if err != nil {
+				_ = tx.Rollback()
+				logger.Error("SnapshotRecentNotes capture note=%d: %v", c.noteID, err)
+				continue
+			}
+			if !ok {
+				_ = tx.Rollback()
+				continue
+			}
+			if err := tx.Commit(); err != nil {
+				logger.Error("SnapshotRecentNotes commit note=%d: %v", c.noteID, err)
+				continue
+			}
+			inserted++
 		}
-		inserted++
+		if len(list) < limit {
+			break
+		}
+		offset += len(list)
 	}
 	return inserted, nil
 }

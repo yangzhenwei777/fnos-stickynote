@@ -63,16 +63,55 @@ log_msg "共享目录：${SHARE_DIRS_PARAM}；"
 # Supervisor PID 文件（v20.8 审计优化）：用于 stop 时先停 supervisor 再停业务进程
 SUPERVISOR_PID_FILE="${TRIM_PKGVAR}/supervisor.pid"
 
+report_ui_err() {
+    local msg="$1"
+    log_msg "ERROR: ${msg}"
+    if [ -n "${TRIM_TEMP_LOGFILE:-}" ]; then
+        printf '%s\n' "${msg}" > "${TRIM_TEMP_LOGFILE}" 2>/dev/null || true
+    fi
+}
+
+# 只读存活检查（供 start_process 就绪等待使用，绝不删除 PID_FILE，避免启动竞态误删活进程 PID）
+is_running_ro() {
+    if [ -r "${PID_FILE}" ]; then
+        local pid
+        pid=$(head -n 1 "${PID_FILE}" | tr -d '[:space:]')
+        if [ -n "${pid}" ] && check_process "${pid}" "${TRIM_APPDEST}/server/sticky-note"; then
+            return 0
+        fi
+    fi
+    return 1
+}
+
 start_process() {
     if status; then
-        return 0
+        # 仅当进程存活且当前 target 目录下的网关 app.sock 真实存在时才视为已就绪；
+        # 若卸载重装替换了 target 目录 inode（旧进程 socket 留在已删旧目录内），必须落入下方清扫重启以重建 app.sock。
+        if [ -S "${TRIM_APPDEST}/app.sock" ]; then
+            return 0
+        fi
+        log_msg "WARN: sticky-note alive but ${TRIM_APPDEST}/app.sock missing; sweeping and restarting"
     fi
 
-    # v2.6.1：清理上次异常退出留下的 socket；若端口已被未登记实例占用则 fail-closed，
+    # 启动前先清理可能残留的旧 supervisor 与未登记本应用实例（仅严格匹配本应用路径，不伤其他应用），
+    # 防止前次异常退出留下的孤儿进程占住端口导致重复启用失败。
+    if [ -r "${SUPERVISOR_PID_FILE}" ]; then
+        local old_svpid
+        old_svpid=$(head -n 1 "${SUPERVISOR_PID_FILE}" | tr -d '[:space:]')
+        if [ -n "${old_svpid}" ] && [ "${old_svpid}" != "$$" ]; then
+            if check_process "${old_svpid}" "$0" || check_process "${old_svpid}" "${TRIM_APPDEST}/server/"; then
+                kill -TERM "${old_svpid}" 2>/dev/null || true
+            fi
+        fi
+        rm -f "${SUPERVISOR_PID_FILE}"
+    fi
+    sweep_untracked
+
+    # v2.6.1：清理上次异常退出留下的 socket；若端口仍被其他应用占用则 fail-closed，
     # 避免 supervisor 在端口冲突下反复拉起又退出（2.6.0 VM 实测的 Bad Gateway 根因）。
     rm -f "${TRIM_APPDEST}/app.sock" 2>/dev/null || true
     if curl -fsS --max-time 2 "http://127.0.0.1:${wizard_app_port}/api/health" >/dev/null 2>&1; then
-        log_msg "ERROR: port ${wizard_app_port} already served by an untracked instance; refuse to start"
+        report_ui_err "端口 ${wizard_app_port} 已被其他进程占用，拒绝启动（请在应用配置中更换端口）"
         return 1
     fi
 
@@ -83,26 +122,43 @@ start_process() {
         mv -f "${LOG_FILE}" "${LOG_FILE}.1"
         log_msg "info.log 已轮转（>10MB）"
     fi
-    # Supervisor 循环（v20.8 审计优化）：进程崩溃自动重启，非 0 退出等 3s 再拉，
-    # exit 0 视为正常退出不重启。
+    # Supervisor 循环（沿用 2.6.7 已验证稳定的子 shell 形态，避免 bash -c 额外开销；
+    # 原子写 PID_FILE 防截断竞态；关闭标准输入并重定向输出防阻塞 fnOS 启停管道）：
+    # 进程崩溃自动重启，非 0 退出等 3s 再拉，exit 0 视为正常退出不重启。
     (
-        cd "${TRIM_APPDEST}/server/"
+        cd "${TRIM_APPDEST}/server/" || exit 1
         while true; do
             nohup "${TRIM_APPDEST}/server/sticky-note" "${ARGS[@]}" >> "${LOG_FILE}" 2>&1 &
             STICKY_NOTE_PID=$!
-            printf "%s" "$STICKY_NOTE_PID" > "${PID_FILE}"
+            printf "%s" "${STICKY_NOTE_PID}" > "${PID_FILE}.tmp" && mv -f "${PID_FILE}.tmp" "${PID_FILE}"
             log_msg "Process started, pid=${STICKY_NOTE_PID}"
-            wait $STICKY_NOTE_PID
+            wait "${STICKY_NOTE_PID}"
             rc=$?
             log_msg "Process exited with code ${rc}"
-            [ $rc -eq 0 ] && break
+            [ "${rc}" -eq 0 ] && break
             log_msg "Restarting in 3s..."
             sleep 3
         done
-    ) &
+    ) </dev/null >> "${LOG_FILE}" 2>&1 &
     printf "%s" "$!" > "${SUPERVISOR_PID_FILE}"
     log_msg "Supervisor started, pid=$!"
-    return 0
+
+    # 只读等待最多 10s 确认进程存活且网关 app.sock 已创建（绝不调用会删 PID_FILE 的 status），
+    # 避免启动完成瞬间 fnOS 立刻查询 status 或网关请求首跳报 Bad Gateway。
+    local wait_i=0
+    while [ "${wait_i}" -lt 50 ]; do
+        if is_running_ro && [ -S "${TRIM_APPDEST}/app.sock" ]; then
+            return 0
+        fi
+        sleep 0.2 2>/dev/null || sleep 1
+        wait_i=$((wait_i + 1))
+    done
+    local last_err=""
+    if [ -r "${LOG_FILE}" ]; then
+        last_err=$(tail -n 3 "${LOG_FILE}" 2>/dev/null | tr '\n' ' ')
+    fi
+    report_ui_err "Sticky note 未能在 10s 内完成启动或未生成 app.sock，请查看 info.log：${last_err}"
+    return 1
 }
 
 stop_process() {
@@ -111,10 +167,10 @@ stop_process() {
     STICKY_NOTE_BIN="${TRIM_APPDEST}/server/sticky-note"
 
     # 先停止 supervisor（v20.8 审计优化），防止 kill 业务进程后被 supervisor 自动拉回
-    # v21.57 P3：supervisor PID 也做身份校验（cmdline 应含本应用 server 目录）
+    # v21.57 P3：supervisor PID 也做身份校验（子 shell cmdline 含本脚本 $0，兼容旧版含 server 目录）
     if [ -r "${SUPERVISOR_PID_FILE}" ]; then
         svpid=$(head -n 1 "${SUPERVISOR_PID_FILE}" | tr -d '[:space:]')
-        if check_process "${svpid}" "${TRIM_APPDEST}/server/"; then
+        if [ -n "${svpid}" ] && [ "${svpid}" != "$$" ] && { check_process "${svpid}" "$0" || check_process "${svpid}" "${TRIM_APPDEST}/server/"; }; then
             log_msg "send TERM to supervisor PID:${svpid}"
             kill -TERM "${svpid}" >> "${LOG_FILE}" 2>&1
         else
@@ -128,29 +184,29 @@ stop_process() {
         
         log_msg "pid=${pid}"
         if ! check_process "${pid}" "${STICKY_NOTE_BIN}"; then
-            # process not exist（或 PID 复用被身份校验拦截），delete pidfile
+            # process not exist（或 PID 复用被身份校验拦截），delete pidfile；
+            # Wave 2 W2-O1：不再提前 return，继续执行下方 sweep_untracked 与 stale socket 清理。
             rm -f "${PID_FILE}"
             log_msg "remove pid file 1 (进程不存在或身份不匹配)"
-            return
-        fi
-
-        log_msg "send TERM signal to PID:${pid}..."
-    kill -TERM "${pid}" >> "${LOG_FILE}" 2>&1
-
-        local count=0
-        while check_process "${pid}" && [ $count -lt 10 ]; do
-            sleep 1
-            count=$((count + 1))
-            log_msg "waiting process terminal... (${count}s/10s)"
-        done
-
-        if check_process "${pid}" "${STICKY_NOTE_BIN}"; then
-            log_msg "send KILL signal to PID:${pid}..."
-            kill -KILL "${pid}"
-            sleep 1
-            rm -f "${PID_FILE}"
         else
-            log_msg "process killed... "
+            log_msg "send TERM signal to PID:${pid}..."
+            kill -TERM "${pid}" >> "${LOG_FILE}" 2>&1
+
+            local count=0
+            while check_process "${pid}" && [ $count -lt 10 ]; do
+                sleep 1
+                count=$((count + 1))
+                log_msg "waiting process terminal... (${count}s/10s)"
+            done
+
+            if check_process "${pid}" "${STICKY_NOTE_BIN}"; then
+                log_msg "send KILL signal to PID:${pid}..."
+                kill -KILL "${pid}"
+                sleep 1
+                rm -f "${PID_FILE}"
+            else
+                log_msg "process killed... "
+            fi
         fi
     fi
 
@@ -178,17 +234,50 @@ check_process() {
     return 0  # 进程存在（无身份要求或 /proc 不可用）
 }
 
-# v2.6.1：清扫 pidfile 之外的残留实例（手工启动 / 旧 supervisor 子进程），
-# 只匹配本应用二进制路径，避免误杀；结束后删除 stale socket。
+# v2.6.1：清扫 pidfile 之外的残留实例（孤儿 supervisor / 手工启动 / 旧子进程），
+# 先停残留 supervisor 防 3s 内重新拉起，再停业务进程，只匹配本应用路径避免误杀；结束后删除 stale socket。
 sweep_untracked() {
+    local sv_pids p
+    sv_pids=$(
+        {
+            pgrep -f "stickynote-supervisor:${TRIM_APPDEST}/server/" 2>/dev/null || true
+            pgrep -f "$0 start" 2>/dev/null || true
+        } | sort -u
+    )
+    if [ -n "${sv_pids}" ]; then
+        for p in ${sv_pids}; do
+            [ -z "${p}" ] && continue
+            [ "${p}" = "$$" ] && continue
+            [ "${p}" = "${PPID}" ] && continue
+            if check_process "${p}" "stickynote-supervisor:${TRIM_APPDEST}/server/" || check_process "${p}" "$0"; then
+                log_msg "sweep untracked supervisor PID:${p}"
+                kill -TERM "${p}" 2>/dev/null || true
+            fi
+        done
+        sleep 0.5 2>/dev/null || sleep 1
+        for p in ${sv_pids}; do
+            [ -z "${p}" ] && continue
+            [ "${p}" = "$$" ] && continue
+            [ "${p}" = "${PPID}" ] && continue
+            if check_process "${p}" "stickynote-supervisor:${TRIM_APPDEST}/server/" || check_process "${p}" "$0"; then
+                log_msg "send KILL to remaining supervisor PID:${p}"
+                kill -KILL "${p}" 2>/dev/null || true
+            fi
+        done
+    fi
+
     local expected="${TRIM_APPDEST}/server/sticky-note"
     local pids
     pids=$(pgrep -f "${expected}" 2>/dev/null || true)
-    [ -z "${pids}" ] && return 0
+    if [ -z "${pids}" ]; then
+        rm -f "${TRIM_APPDEST}/app.sock" 2>/dev/null || true
+        return 0
+    fi
 
     log_msg "sweep untracked sticky-note pids: $(echo ${pids} | tr '\n' ' ')"
     local p
     for p in ${pids}; do
+        [ "${p}" = "$$" ] && continue
         if check_process "${p}" "${expected}"; then
             kill -TERM "${p}" 2>/dev/null || true
         fi
@@ -220,14 +309,17 @@ sweep_untracked() {
 status() {
     if [ -f "${PID_FILE}" ]; then
         pid=$(head -n 1 "${PID_FILE}" | tr -d '[:space:]')
+        [ -z "${pid}" ] && return 1
         # v21.90 P1（N-10/M-08 审计核对）：status 同样传入期望二进制路径做身份校验——
         # 此前只 kill -0，PID 被系统复用给其他进程时会误报"运行中"，
         # 导致 start_process 直接 return、应用实际已死却无法拉起（可用性缺陷）。
         # 与 stop_process 的 v21.57 P3 身份校验对齐。
         if check_process "${pid}" "${TRIM_APPDEST}/server/sticky-note"; then
             return 0
-        else
-            # Process is not running but pidfile exists - clean it up
+        elif ! kill -0 "${pid}" 2>/dev/null; then
+            # 仅确认进程已死时清理陈旧 pidfile，避免在 nohup→execve 短暂窗口误删活进程 pidfile
+            rm -f "${PID_FILE}"
+        elif ! check_process "${pid}" "nohup"; then
             rm -f "${PID_FILE}"
         fi
     fi
@@ -253,17 +345,23 @@ status)
     fi
     ;;
 healthcheck)
-    # 通过后端 /api/health 判断应用真实健康度（含数据库连通性）
+    # 通过后端 /api/health 判断应用真实健康度（含数据库连通性与网关 unix socket）
     PORT="${wizard_app_port}"
     [ -z "${PORT}" ] && PORT=13389
     RESPONSE=$(curl -s -o /dev/null -w "%{http_code}" --max-time 5 "http://127.0.0.1:${PORT}/api/health" 2>/dev/null)
-    if [ "${RESPONSE}" = "200" ]; then
-        echo "healthy"
-        exit 0
-    else
-        echo "unhealthy (HTTP ${RESPONSE})"
+    if [ "${RESPONSE}" != "200" ]; then
+        echo "unhealthy (TCP HTTP ${RESPONSE})"
         exit 1
     fi
+    if [ -n "${TRIM_APPDEST}" ] && [ -S "${TRIM_APPDEST}/app.sock" ]; then
+        SOCK_RESP=$(curl -s -o /dev/null -w "%{http_code}" --max-time 5 --unix-socket "${TRIM_APPDEST}/app.sock" "http://localhost/api/health" 2>/dev/null)
+        if [ "${SOCK_RESP}" != "200" ]; then
+            echo "unhealthy (unix socket HTTP ${SOCK_RESP})"
+            exit 1
+        fi
+    fi
+    echo "healthy"
+    exit 0
     ;;
 *)
     exit 1

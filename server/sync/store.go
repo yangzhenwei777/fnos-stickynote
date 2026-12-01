@@ -81,7 +81,8 @@ func lookupOperation(userID int64, opID string) (*opRecord, error) {
 func saveOperation(tx *sql.Tx, userID int64, opID, reqSha, code string, version int64, payload string) error {
 	_, err := tx.Exec(`INSERT INTO sync_operations (user_id, op_id, request_sha256, result_code, result_version, result_payload)
 		VALUES (?, ?, ?, ?, ?, ?)
-		ON CONFLICT(user_id, op_id) DO UPDATE SET result_code = excluded.result_code,
+		ON CONFLICT(user_id, op_id) DO UPDATE SET request_sha256 = excluded.request_sha256,
+			result_code = excluded.result_code,
 			result_version = excluded.result_version, result_payload = excluded.result_payload`,
 		userID, opID, reqSha, code, version, payload)
 	return err

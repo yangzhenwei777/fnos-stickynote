@@ -187,15 +187,29 @@ func ServeUpload(c *gin.Context) {
 		return
 	}
 
-	// 二次确认真实路径仍在 uploadDir 内
+	// 二次确认真实路径仍在 uploadDir 内（Wave 3 W3-B1 / X12：uploadDir 对称 EvalSymlinks + filepath.Rel，
+	// 避免 Windows 盘符大小写或 fnOS 软链数据卷上 HasPrefix 误拒合法附件）
 	realPath, err := filepath.EvalSymlinks(path)
 	if err != nil {
 		c.JSON(http.StatusNotFound, gin.H{"error": "not found"})
 		return
 	}
-	realPath, _ = filepath.Abs(realPath)
-	uploadAbs, _ := filepath.Abs(uploadDir)
-	if !strings.HasPrefix(realPath, uploadAbs+string(filepath.Separator)) && realPath != uploadAbs {
+	realPath, err = filepath.Abs(realPath)
+	if err != nil {
+		c.JSON(http.StatusNotFound, gin.H{"error": "not found"})
+		return
+	}
+	uploadReal, err := filepath.EvalSymlinks(uploadDir)
+	if err != nil {
+		uploadReal = uploadDir
+	}
+	uploadAbs, err := filepath.Abs(uploadReal)
+	if err != nil {
+		c.JSON(http.StatusNotFound, gin.H{"error": "not found"})
+		return
+	}
+	rel, err := filepath.Rel(uploadAbs, realPath)
+	if err != nil || rel == ".." || strings.HasPrefix(rel, ".."+string(filepath.Separator)) || filepath.IsAbs(rel) {
 		logger.Info("ServeUpload: path escape refused for %s (resolved: %s)", name, realPath)
 		c.JSON(http.StatusNotFound, gin.H{"error": "not found"})
 		return

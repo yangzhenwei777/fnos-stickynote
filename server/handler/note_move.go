@@ -68,6 +68,9 @@ func MoveNoteToFolder(c *gin.Context) {
 		return
 	}
 	folderID := normalizeNoteFolderID(req.FolderID)
+	if !ensureNoteUnlocked(c, id, false) {
+		return
+	}
 	if folderID != nil && folderRequiresUnlock(c, *folderID) {
 		respondFolderLocked(c)
 		return
@@ -98,6 +101,9 @@ func CopyNoteToFolder(c *gin.Context) {
 		return
 	}
 	folderID := normalizeNoteFolderID(req.FolderID)
+	if !ensureNoteUnlocked(c, id, false) {
+		return
+	}
 	if folderID != nil && folderRequiresUnlock(c, *folderID) {
 		respondFolderLocked(c)
 		return

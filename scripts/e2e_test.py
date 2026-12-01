@@ -124,7 +124,8 @@ def main():
             failed += 1
             if detail:
                 print(f"  FAIL  {desc}  << {detail}")
-            print(f"  FAIL  {desc}")
+            else:
+                print(f"  FAIL  {desc}")
 
     def skip(desc):
         """显式跳过：不计入 total/passed/failed（不污染通过率）。
@@ -587,9 +588,9 @@ def main():
                     method="POST")
                 try:
                     resp = urllib.request.urlopen(exp_req, timeout=15)
-                    skipped = resp.headers.get("X-Encrypted-Skipped")
+                    enc_skipped_hdr = resp.headers.get("X-Encrypted-Skipped")
                     exported = resp.headers.get("X-Exported-Count")
-                    t("批量导出返回跳过头", skipped == "1" and exported == "1")
+                    t("批量导出返回跳过头", enc_skipped_hdr == "1" and exported == "1")
                 except Exception:
                     t("批量导出返回跳过头", False)
 

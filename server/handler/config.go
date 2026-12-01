@@ -13,7 +13,8 @@ import (
 )
 
 type updateConfigRequest struct {
-	Value string `json:"value" binding:"required"`
+	// Wave 4 (W4-P1)：指针化 *string，使 {"value": ""} 可正常清空 cors_origins，缺省字段仍 400。
+	Value *string `json:"value" binding:"required"`
 }
 
 func ListConfigs(c *gin.Context) {
@@ -37,13 +38,19 @@ func UpdateConfig(c *gin.Context) {
 		return
 	}
 
+	val := *req.Value
+	if val == "" && key != "cors_origins" {
+		c.JSON(http.StatusBadRequest, gin.H{"error": "参数错误"})
+		return
+	}
+
 	// v21.68 P2-06：保存前校验配置值范围，避免管理后台写入无效状态
-	if err := validateConfigValue(key, req.Value); err != nil {
+	if err := validateConfigValue(key, val); err != nil {
 		c.JSON(http.StatusBadRequest, gin.H{"error": err.Error()})
 		return
 	}
 
-	if err := model.SetConfig(key, req.Value); err != nil {
+	if err := model.SetConfig(key, val); err != nil {
 		c.JSON(http.StatusInternalServerError, gin.H{"error": "更新配置失败"})
 		return
 	}
@@ -51,7 +58,7 @@ func UpdateConfig(c *gin.Context) {
 		model.NotifyHistoryConfigChanged()
 	}
 
-	logger.AuditEvent("config_update", c.GetString("username"), c.ClientIP(), "success", key+" = "+req.Value)
+	logger.AuditEvent("config_update", c.GetString("username"), c.ClientIP(), "success", key+" = "+val)
 	model.LogAdminAction(c.GetInt64("userID"), c.GetString("username"), "修改配置", key, "", c.ClientIP())
 	c.JSON(http.StatusOK, gin.H{"message": "配置更新成功"})
 }

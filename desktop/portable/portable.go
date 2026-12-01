@@ -198,6 +198,7 @@ func sanitizeSnapshot(db *sql.DB) error {
 		ex, err := tableExistsTx(tx, t)
 		if err != nil {
 			tx.Rollback()
+			return err
 		}
 		if !ex {
 			continue

@@ -37,6 +37,16 @@ type encBlob struct{ hash, ct string }
 // 与 handler.ExportNote 同语义：加密笔记先 bcrypt 验口令再解密（只读，不改加密态）；
 // 非加密笔记直接取存储态内容。错误文案面向用户（中文，与 Web 端提示一致）。
 func (l *LocalService) ExportNoteMD(id int64, password string) (string, error) {
+	// Wave 3 (W3-D6)：补齐桌面端单篇导出文件夹访问锁校验。
+	locked, lerr := dbReadGuard(func() (bool, error) {
+		return model.FolderLockedForNote(id, l.userID, l.folderGrantSet())
+	})
+	if lerr != nil {
+		return "", fmt.Errorf("校验文件夹权限失败")
+	}
+	if locked {
+		return "", model.ErrFolderLocked
+	}
 	note, err := dbReadGuard(func() (*model.Note, error) { return model.GetNote(id, l.userID) })
 	if err != nil {
 		return "", fmt.Errorf("笔记不存在")

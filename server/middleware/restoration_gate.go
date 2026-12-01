@@ -17,18 +17,17 @@ import (
 // 为准判断"何时恢复完成"，避免把带鉴权（需查库）的接口塞进白名单。
 func RestorationGate() gin.HandlerFunc {
 	return func(c *gin.Context) {
-		if database.IsRestoring() {
-			if c.Request.URL.Path == "/health" {
-				c.Next()
-				return
-			}
+		if c.Request.URL.Path == "/health" {
+			c.Next()
+			return
+		}
+		if !database.TryEnterRequest() {
 			c.AbortWithStatusJSON(http.StatusServiceUnavailable, gin.H{
 				"error":  "系统正在恢复数据，请稍后重试",
 				"status": "restoring",
 			})
 			return
 		}
-		database.EnterRequest()
 		defer database.ExitRequest()
 		c.Next()
 	}

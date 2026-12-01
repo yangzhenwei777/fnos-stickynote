@@ -72,7 +72,7 @@ func Setup(uploadDir string, webDir string) http.Handler {
 	// 再 gzip 纯浪费 CPU，故按扩展名排除图片类型。
 	r.Use(gzip.Gzip(gzip.DefaultCompression,
 		gzip.WithExcludedExtensions([]string{".png", ".jpg", ".jpeg", ".gif", ".webp", ".ico", ".snbak"}),
-		gzip.WithExcludedPaths([]string{"/api/backup/download"}), // 归档已加密压缩，二次 gzip 纯耗 CPU
+		gzip.WithExcludedPaths([]string{"/api/backup/download", "/api/sync/snapshot/"}), // 归档/快照 zip 已压缩，二次 gzip 纯耗 CPU
 	))
 
 	r.GET("/health", handler.Health)
@@ -120,7 +120,6 @@ func Setup(uploadDir string, webDir string) http.Handler {
 		uploadGrp.POST("/sync/upload", syncsrv.SyncUpload) // P1 批次3：桌面附件推送通道（ADR-003 R2）
 		auth.GET("/sync/state", syncsrv.State)
 		auth.GET("/sync/pull", syncsrv.Pull)
-		auth.POST("/sync/push", syncsrv.Push)
 		auth.GET("/sync/payload/:sha256", syncsrv.PayloadBlob) // §34/§35 P1-b：blob 大载荷下载（JWT+引用授权）
 		// 批次5 P5：Bootstrap 快照面（本人请求/轮询/下载；admin 可轮询全部）
 		auth.POST("/sync/snapshot", syncsrv.SnapshotCreate)
@@ -228,6 +227,7 @@ func Setup(uploadDir string, webDir string) http.Handler {
 		authLarge.POST("/notes", handler.CreateNote)        // 保存含图/大富文本笔记
 		authLarge.PUT("/notes/:id", handler.UpdateNote)     // 同上（加密/非加密共用）
 		authLarge.POST("/notes/import", handler.ImportFile) // Markdown/HTML 导入
+		authLarge.POST("/sync/push", syncsrv.Push)          // Wave 3 W3-B3：移出 16MB 组，支持大笔记同步推送
 	}
 
 	// SPA static files - v21.18：

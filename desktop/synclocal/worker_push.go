@@ -34,8 +34,18 @@ type batch struct {
 func (w *Worker) buildBatch() (batch, error) {
 	var b batch
 	b.byOp = map[string]int64{}
+	// Wave 3 (W3-D4)：SQL 层直接排除当前存在 SENDING 或 CONFLICT 行未收口的实体，
+	// 杜绝链头 CREATE 失败/在途时尾随 UPDATE 越过链头撞 ENTITY_GONE；同时扩大扫描窗至 1000防单实体饿死队尾。
 	rows, err := w.db.Query(`SELECT seq, op_id, entity_type, entity_sync_id, operation, base_version, payload
-		FROM sync_outbox WHERE status='PENDING' ORDER BY seq ASC LIMIT 200`)
+		FROM sync_outbox
+		WHERE status = 'PENDING'
+		  AND NOT EXISTS (
+			SELECT 1 FROM sync_outbox o2
+			WHERE o2.entity_type = sync_outbox.entity_type
+			  AND COALESCE(o2.entity_sync_id, '') = COALESCE(sync_outbox.entity_sync_id, '')
+			  AND o2.status IN ('SENDING', 'CONFLICT')
+		  )
+		ORDER BY seq ASC LIMIT 1000`)
 	if err != nil {
 		return b, err
 	}

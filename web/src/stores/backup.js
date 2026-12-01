@@ -2,6 +2,7 @@ import { defineStore } from 'pinia'
 import { ref, computed } from 'vue'
 import * as backupApi from '../api/backup'
 import { message } from '@/utils/message'
+import { withBase } from '@/utils/appBase'
 
 // 系统备份前端状态中枢（v1.0.167 切片 2）。
 // 备份执行为异步：runBackup 拿 job_id 后轮询 getJob 直到终态，busy 期间禁用重复触发。
@@ -199,7 +200,7 @@ export const useBackupStore = defineStore('backup', () => {
     await new Promise(r => setTimeout(r, 1200)) // 等窗口真正进入 restoring
     while (Date.now() - start < timeoutMs) {
       try {
-        const res = await fetch('/health', { cache: 'no-store' })
+        const res = await fetch(withBase('/health'), { cache: 'no-store' })
         const j = await res.json().catch(() => ({}))
         if (res.status === 200 && j.status === 'healthy') {
           await refresh()

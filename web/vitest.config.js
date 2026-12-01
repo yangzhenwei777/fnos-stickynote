@@ -14,7 +14,9 @@ export default defineConfig({
   test: {
     environment: 'jsdom',
     setupFiles: ['src/__tests__/setup.js'],
-    css: true,
+    // Wave 4 (W4-T1)：关闭测试期无谓 CSS 解析并限制并发 worker 数，加速执行且防止低内存机 OOM。
+    css: false,
+    maxWorkers: 2,
     include: ['src/__tests__/**/*.test.js']
   }
 })

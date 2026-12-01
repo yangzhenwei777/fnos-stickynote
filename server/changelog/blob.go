@@ -59,10 +59,11 @@ func PayloadsDir() string {
 
 func payloadsDir() string { return PayloadsDir() }
 
-// ShouldInlineNote 预判 NOTE payload 是否内联（§32：体量预判是估算，"可能大"即走
-// blob——宁可 blob 也不把 100MB 行塞进 DB；误差由 Overhead 余量吸收）。
+// ShouldInlineNote 预判 NOTE payload 是否内联（§32；Wave 3 W3-B3 计入 HTML 字符 JSON 转义膨胀系数，
+// 防止 3.8MB 含大量 <>& 的富文本 JSON 编码后击穿 4MB 内联上限）。
 func ShouldInlineNote(p syncspec.NotePayload) bool {
-	return len(p.Content)+len(p.EncryptedContent)+notePayloadOverhead <= InlinePayloadLimit
+	extraEscape := (strings.Count(p.Content, "<") + strings.Count(p.Content, ">") + strings.Count(p.Content, "&")) * 5
+	return len(p.Content)+extraEscape+len(p.EncryptedContent)+notePayloadOverhead <= InlinePayloadLimit
 }
 
 // AppendNotePayload NOTE 事件统一落库入口（§32 分流判定 + 写入）。
@@ -87,7 +88,8 @@ func appendChangeBlob(tx *sql.Tx, seq, userID int64, entitySyncID *string, opera
 		VALUES (?, ?, ?, ?, ?, ?, 'blob_ref', '', ?, ?, ?)`,
 		seq, userID, syncspec.EntityTypeNote, entitySyncID, operation, serverVersion, ref, size, deviceID)
 	if err != nil {
-		_ = os.Remove(PayloadPath(ref))
+		// Wave 3 (W3-B3 D3-3)：严禁无条件 os.Remove(PayloadPath(ref))——同内容哈希 blob 可能正被
+		// 另一条已提交事件共享引用；残余孤儿统一交由定时 GCOrphanPayloads 按引用集 + 宽限期回收。
 		return fmt.Errorf("append blob change %d: %w", seq, err)
 	}
 	return nil

@@ -11,8 +11,8 @@
     "preview": "vite preview",
     "test": "vitest run --config vitest.config.js",
     "test:watch": "vitest --config vitest.config.js",
-    "lint": "eslint src && npm run lint:css",
-    "lint:css": "stylelint \"src/**/*.{css,vue}\"",
+    "lint": "eslint src --max-warnings=0 && npm run lint:css",
+    "lint:css": "stylelint \"src/**/*.{css,vue}\" --max-warnings=0",
     "format": "prettier --write src"
   },
   "dependencies": {

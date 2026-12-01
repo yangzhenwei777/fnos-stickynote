@@ -47,6 +47,9 @@ func EncryptNote(c *gin.Context) {
 		c.JSON(http.StatusBadRequest, gin.H{"error": "无效的笔记ID"})
 		return
 	}
+	if !ensureNoteUnlocked(c, id, false) {
+		return
+	}
 
 	var req encryptRequest
 	if err := c.ShouldBindJSON(&req); err != nil {
@@ -75,6 +78,9 @@ func DecryptNote(c *gin.Context) {
 		c.JSON(http.StatusBadRequest, gin.H{"error": "无效的笔记ID"})
 		return
 	}
+	if !ensureNoteUnlocked(c, id, false) {
+		return
+	}
 
 	var req decryptRequest
 	if err := c.ShouldBindJSON(&req); err != nil {
@@ -100,6 +106,9 @@ func VerifyEncrypt(c *gin.Context) {
 	id, err := strconv.ParseInt(c.Param("id"), 10, 64)
 	if err != nil {
 		c.JSON(http.StatusBadRequest, gin.H{"error": "无效的笔记ID"})
+		return
+	}
+	if !ensureNoteUnlocked(c, id, false) {
 		return
 	}
 

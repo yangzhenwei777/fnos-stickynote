@@ -4,6 +4,13 @@
 
 - License: relicensed from MIT to AGPL-3.0-or-later. Releases up to and including v2.6.3 remain available under the MIT License.
 
+## 2.6.8
+
+- Security & data consistency: bootstrap snapshots now build a fresh allowlisted SQLite database (eliminating non-first-user FK failures and freelist/sensitive-table residue; download strictly scoped to owner); folder access locks enforced across all mutation/trash/public-share exits; `sync/push` enforces HTML sanitization, note/content quotas, and encrypted-column updates; TOTP/password `bcrypt` moved out of write-lock transactions; `RestorationGate` atomic TOCTOU fix and graceful background-worker draining.
+- Frontend security & UX: eliminated `v-html` XSS risk in note list previews, tightened `DOMPurify` style/input allowlists, unified single-flight session refresh, hid unimplemented desktop-only 501 menu entries, fixed Workbox `/api/` and `/uploads/` `NetworkOnly` rules, dark-mode primary button hover, and poster syntax highlight CSS.
+- Desktop client reliability: fixed worker re-attachment on bootstrap failure, single-flight token exchange drain, cross-server portable import rebind guard, `SENDING`/`CONFLICT` outbox head-of-line blocking, folder ID remapping on generation carry-over, and WebView2 runtime trimming with atomic upgrade refresh.
+- Performance & fnOS lifecycle: narrowed `notes_fts_au` trigger to `OF title, content_text`, added 4 idempotent composite indexes, paginated history snapshots, excluded `/api/sync/snapshot/` from gzip, allowed clearing `cors_origins`, and hardened fnOS `cmd/main` two-stage orphan sweep, `app.sock` self-heal, and `$TRIM_TEMP_LOGFILE` diagnostics.
+
 ## 2.6.7
 
 - All-notes view: selecting a note (preview/edit) now shows a small blue dot next to the folder that owns it in the left folder list, so the note's folder is identifiable at a glance.

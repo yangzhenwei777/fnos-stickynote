@@ -411,17 +411,19 @@ func (w *Worker) applyChange(ch syncspec.ChangeDTO, oldCursor int64) (applyStat,
 		out.applied = 1
 		return out, nil
 	}
-	dirty, err := IsDirty(w.db, *ch.EntitySyncID)
+	// Wave 3 (W3-D6)：将脏检查纳入写事务内执行，闭合 Begin() 前的并发覆盖窗口。
+	tx, err := w.db.Begin()
 	if err != nil {
 		return out, err
 	}
-	if dirty {
+	defer tx.Rollback()
+	var dirtyCnt int
+	if err := tx.QueryRow(`SELECT COUNT(*) FROM sync_outbox
+		WHERE entity_sync_id = ? AND status IN ('PENDING','SENDING','FAILED','CONFLICT')`, *ch.EntitySyncID).Scan(&dirtyCnt); err != nil {
+		return out, err
+	}
+	if dirtyCnt > 0 {
 		// ADR-001：不覆盖本地未同步修改；生成冲突并把脏链转 CONFLICT；cursor 照推。
-		tx, err := w.db.Begin()
-		if err != nil {
-			return out, err
-		}
-		defer tx.Rollback()
 		var localP string
 		_ = tx.QueryRow(`SELECT payload FROM sync_outbox WHERE entity_sync_id = ?
 			AND status IN ('PENDING','SENDING','FAILED') ORDER BY seq DESC LIMIT 1`, *ch.EntitySyncID).Scan(&localP)
@@ -442,11 +444,6 @@ func (w *Worker) applyChange(ch syncspec.ChangeDTO, oldCursor int64) (applyStat,
 		return out, nil
 	}
 
-	tx, err := w.db.Begin()
-	if err != nil {
-		return out, err
-	}
-	defer tx.Rollback()
 	if isFolder {
 		if err := w.applyFolderChange(tx, ch); err != nil {
 			return out, err

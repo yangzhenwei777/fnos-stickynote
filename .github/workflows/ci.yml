@@ -117,28 +117,45 @@ jobs:
       - name: go vet
         run: go vet ./...
         working-directory: server
-      - name: go test
-        run: go test ./...
-        working-directory: server
-      - name: go test -race (v21.77 P1：Linux CI 竞态检测)
-        # Windows 本地无 gcc 无法跑 -race，由 Linux CI 承担竞态检测
-        run: go test -race ./...
-        working-directory: server
-      - name: coverage gate (v21.54 P2：防止新代码拉低关键包覆盖率)
-        # v21.77 P1：阈值从 18/29 提升至 40/50（handler/model）。
-        # v21.131 测试轮：为高危包 backup/restore/webdav/middleware/auth 增设下限
-        # （实测 61.8/69.3/66.9/53.0/75.0，各留 ~6-10% 余量棘轮起步），防新功能拉低而不红。
-        # 注：python3 -c 必须单行（YAML 块内嵌多行 Python 会因缩进解析失败——v21.77 踩坑）
+      - name: go test -race + coverage gate (Wave 4 W4-C1/T2：单次合并跑 race 与全包覆盖率)
+        # 合并原 3 轮重复 go test 为单次 -race -covermode=atomic，并扩展覆盖率门禁至 sync/app/database/crypto。
         run: |
-          hcov=$(go test ./handler/ -cover 2>&1 | grep -oE 'coverage: [0-9.]+%' | grep -oE '[0-9.]+')
-          mcov=$(go test ./model/ -cover 2>&1 | grep -oE 'coverage: [0-9.]+%' | grep -oE '[0-9.]+')
-          bcov=$(go test ./backup/ -cover 2>&1 | grep -oE 'coverage: [0-9.]+%' | grep -oE '[0-9.]+')
-          rcov=$(go test ./restore/ -cover 2>&1 | grep -oE 'coverage: [0-9.]+%' | grep -oE '[0-9.]+')
-          wcov=$(go test ./webdav/ -cover 2>&1 | grep -oE 'coverage: [0-9.]+%' | grep -oE '[0-9.]+')
-          ccov=$(go test ./middleware/ -cover 2>&1 | grep -oE 'coverage: [0-9.]+%' | grep -oE '[0-9.]+')
-          acov=$(go test ./auth/ -cover 2>&1 | grep -oE 'coverage: [0-9.]+%' | grep -oE '[0-9.]+')
-          echo "handler=$hcov model=$mcov backup=$bcov restore=$rcov webdav=$wcov middleware=$ccov auth=$acov"
-          python3 -c "import sys; f={'handler':(float('${hcov}'),40.0),'model':(float('${mcov}'),50.0),'backup':(float('${bcov}'),55.0),'restore':(float('${rcov}'),60.0),'webdav':(float('${wcov}'),55.0),'middleware':(float('${ccov}'),45.0),'auth':(float('${acov}'),65.0)}; [print(f'{k}: {a:.1f}% (floor {b:.0f}%)', 'PASS' if a>=b else 'FAIL') for k,(a,b) in f.items()]; bad=[k for k,(a,b) in f.items() if a<b]; print('COVERAGE GATE', 'FAIL '+str(bad) if bad else 'PASS'); sys.exit(1 if bad else 0)"
+          set -euo pipefail
+          go test -race -covermode=atomic ./... | tee /tmp/backend_test.out
+          python3 - <<'PY'
+          import re, sys
+          from pathlib import Path
+
+          text = Path("/tmp/backend_test.out").read_text(encoding="utf-8", errors="replace")
+          cov = {}
+          for m in re.finditer(r"ok\s+stickynote/([a-z0-9_/-]+)\s+[0-9.]+s\s+coverage:\s+([0-9.]+)%", text):
+              cov[m.group(1)] = float(m.group(2))
+          floors = {
+              "handler": 40.0,
+              "model": 50.0,
+              "backup": 55.0,
+              "restore": 60.0,
+              "webdav": 55.0,
+              "middleware": 45.0,
+              "auth": 65.0,
+              "sync": 50.0,
+              "app": 50.0,
+              "database": 40.0,
+              "crypto": 60.0,
+          }
+          bad = []
+          for pkg, floor in floors.items():
+              actual = cov.get(pkg)
+              if actual is None or actual < floor:
+                  bad.append(f"{pkg}={actual}(floor {floor})")
+                  print(f"FAIL {pkg}: {actual}% < {floor:.0f}%")
+              else:
+                  print(f"PASS {pkg}: {actual:.1f}% >= {floor:.0f}%")
+          if bad:
+              print("COVERAGE GATE FAIL:", ", ".join(bad))
+              sys.exit(1)
+          print("COVERAGE GATE PASS")
+          PY
         working-directory: server
       - name: govulncheck (baseline diff, 纪律 3.2)
         # 扫描前先确认工具与模块可见：避免“govulncheck 找不到 go/go.mod”被误读为无漏洞。
@@ -266,17 +283,18 @@ jobs:
       - name: Vitest
         run: npm run test
         working-directory: web
-      - name: ESLint (v21.54 P2 门禁：0 error + 限量 warning)
-        # 存量 warnings 已清零（178→0）；新增代码不得引入 error/warning
-        run: npm run lint -- --max-warnings=0
+      - name: ESLint & Stylelint (0 error / 0 warning)
+        # package.json lint 已内置 eslint --max-warnings=0 与 stylelint --max-warnings=0
+        run: npm run lint
         working-directory: web
       - name: npm audit (baseline diff, 纪律 3.2)
-        # 必须走官方源——npmmirror 未实现 audit 端点；基线只拦新增（在案 vite/esbuild 挂账）。
+        # 必须走官方源——npmmirror 未实现 audit 端点；基线只拦新增。
         # 退出码裁决（2026-11-13）：npm audit 发现漏洞时退出码 1（含基线内漏洞），
         # 不能因 pipefail 直接判死；先落盘扫描 JSON，由 vuln_gate 按基线裁决，
         # gate 通过时仅放行 rc∈{0,1}，其余（网络/工具故障）仍然失败——不做假绿。
         run: |
           set -euo pipefail
+          python3 ../scripts/vuln_gate.py --selftest
           set +e
           npm audit --json --registry=https://registry.npmjs.org > /tmp/npm_audit.json 2> /tmp/npm_audit.err
           rc=$?
@@ -303,12 +321,14 @@ jobs:
         with:
           path: server/sticky-note
           key: server-bin-${{ runner.os }}-${{ github.sha }}
-      - name: dist sync & smoke test
+      - name: dist sync & three-suite integration tests (smoke + migrate + edge)
         run: |
           chmod +x server/sticky-note
           rm -rf server/static/dist
           cp -r web/dist server/static/dist
           python3 scripts/smoke_test.py server/sticky-note web/dist
+          python3 scripts/migrate_test_v17.py server/sticky-note web/dist
+          python3 scripts/edge_test.py server/sticky-note web/dist
         working-directory: .
       - name: E2E browser test (v21.54 扩充至 14 条)
         # Playwright 浏览器级验证：注册/登录/笔记/加密/搜索/工具栏 SVG/导入/导出/移动端/大笔记
@@ -373,10 +393,14 @@ jobs:
           go vet ./...
           go test ./... -count=1
         working-directory: desktop
-      - name: desktop race（调度/换库/会话/主包）
+      - name: desktop race（全包竞态：调度/换库/会话/便携/主包，复用 runner 预装 MinGW）
         run: |
-          choco install mingw -y --no-progress
-          go test -race ./synclocal ./localauth ./localstore . -count=1
+          if [ -x "/c/msys64/mingw64/bin/gcc.exe" ]; then
+            export PATH="/c/msys64/mingw64/bin:$PATH"
+          elif ! command -v gcc >/dev/null 2>&1; then
+            choco install mingw -y --no-progress
+          fi
+          go test -race ./synclocal ./localauth ./localstore ./bootstrap ./portable . -count=1
         working-directory: desktop
       - name: govulncheck desktop (SBOM 增量单列基线，纪律 3.2/6.2)
         # PYTHONIOENCODING=utf-8：Windows runner 控制台默认 cp1252，vuln_gate 中文输出
@@ -468,12 +492,18 @@ jobs:
             "698028079722165e12dd5df12f5476fa20bd5b2e6a2f07aeb4e4d6db636b8395"
           )
           if ($expected -notcontains $actual) { throw "WebView2 runtime SHA256 mismatch: $actual" }
-      - name: build-desktop.ps1（绿色版 zip + 版本注入断言）
+      - name: build-desktop.ps1（绿色版 zip + 版本注入断言，统一 pwsh 7）
+        shell: pwsh
         run: |
-          cd web && npm ci --registry=https://registry.npmjs.org && cd ..
-          powershell -NoProfile -ExecutionPolicy Bypass -File desktop/scripts/build-desktop.ps1
-      - name: 红线 29 断言 (桌面进程树零 TCP 监听)
-        run: powershell -NoProfile -ExecutionPolicy Bypass -File desktop/scripts/check-no-listen.ps1 -Exe desktop/build/bin/sticky-note-desktop.exe
+          Push-Location web
+          npm.cmd ci --registry=https://registry.npmjs.org
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+          Pop-Location
+          & desktop/scripts/build-desktop.ps1
+      - name: 红线 29 断言 (桌面进程树零 TCP 监听，统一 pwsh 7)
+        shell: pwsh
+        run: |
+          & desktop/scripts/check-no-listen.ps1 -Exe desktop/build/bin/sticky-note-desktop.exe
       - name: upload desktop artifacts
         # 2026-10-09：仅手动触发（workflow_dispatch）时上传。
         # 单份 318MB（钉版 WebView2 runtime 占~255MB），push/PR 自动触发照常上传会击穿

@@ -154,7 +154,18 @@ if ($xzReady) {
     if ($LASTEXITCODE -ge 8) { throw "webview2-runtime copy failed rc=$LASTEXITCODE" }
     $loc = Join-Path $trim 'webview2-runtime\Locales'
     Get-ChildItem $loc -Exclude 'zh-CN.pak', 'en-US.pak' -ErrorAction SilentlyContinue | Remove-Item -Recurse -Force
-    Remove-Item -Recurse -Force (Join-Path $trim 'webview2-runtime\WidevineCdm') -ErrorAction SilentlyContinue
+    # Wave 3 (W3-D7 D3-1)：稳健裁剪 Evergreen 冗余目录（>202MB），保留 PdfPreview 与 identity_proxy
+    foreach ($bloat in @(
+        'WidevineCdm',
+        'ResiliencyLinks',
+        'Installer',
+        'EBWebView\x86',
+        'VisualElements',
+        'BHO',
+        'edge_game_assist'
+    )) {
+        Remove-Item -Recurse -Force (Join-Path $trim ("webview2-runtime\" + $bloat)) -ErrorAction SilentlyContinue
+    }
     if (Test-Path $xzPath) { Remove-Item -Force $xzPath }
     & "$env:SystemRoot\System32\tar.exe" -cJf $xzPath -C $trim webview2-runtime
     if ($LASTEXITCODE -ne 0) { throw "runtime tar.xz pack failed rc=$LASTEXITCODE" }
@@ -230,7 +241,23 @@ Set-Content -Path $portableFlag -Value "portable build: all data is kept in .\st
 $zipItems += $portableFlag
 $zipItems += (Join-Path $Root 'LICENSE')
 $zipItems += (Join-Path $Root 'NOTICE')
-Compress-Archive -Path $zipItems -DestinationPath $zip
+# Wave 3 (W3-D7 D3-2)：已 xz 高压缩的 webview2-runtime.tar.xz 采用 NoCompression（Store）写入，
+# 避免无谓二次压缩耗时；其余文件维持 Optimal 压缩。
+Add-Type -AssemblyName System.IO.Compression.FileSystem
+$zw = [System.IO.Compression.ZipFile]::Open($zip, [System.IO.Compression.ZipArchiveMode]::Create)
+try {
+    foreach ($item in $zipItems) {
+        $leaf = Split-Path $item -Leaf
+        $lvl = if ($leaf -ieq 'webview2-runtime.tar.xz') {
+            [System.IO.Compression.CompressionLevel]::NoCompression
+        } else {
+            [System.IO.Compression.CompressionLevel]::Optimal
+        }
+        [void][System.IO.Compression.ZipFileExtensions]::CreateEntryFromFile($zw, $item, $leaf, $lvl)
+    }
+} finally {
+    $zw.Dispose()
+}
 # v2.2.2 R7 门禁：发布 zip 必须含钉版 runtime（R4~R6 曾因脚本判据漏装，用户看到
 # 「webview2-runtime.tar.xz 缺失」回退告警）。体积 100MB 阈值双向防回归。
 if ($xzReady) {

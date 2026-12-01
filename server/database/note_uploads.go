@@ -164,6 +164,10 @@ func DeleteOrphanUploadFiles(uploadDir string, filenames []string, userID int64)
 		).Scan(&cnt); err != nil || cnt > 0 {
 			continue // 仍被其他笔记引用，保留
 		}
+		// Wave 3 (W3-B2)：活跃 Bootstrap 快照 Hold 中的文件禁止删盘，留待快照过期后由定时 GC 回收。
+		if orphanHeldBySnapshot(name) {
+			continue
+		}
 		if err := os.Remove(filepath.Join(uploadDir, name)); err != nil && !os.IsNotExist(err) {
 			logger.Error("DeleteOrphanUploadFiles: remove %s failed: %v", name, err) // v21.58 F-16
 			// v21.70：删除失败标记 delete_pending（语义分离：orphan=可恢复宽限期，

@@ -264,7 +264,7 @@
             <el-dropdown-item command="profile">
               <el-icon><User /></el-icon>个人中心
             </el-dropdown-item>
-            <template v-if="user?.role === 'admin'">
+            <template v-if="user?.role === 'admin' && !IS_DESKTOP">
               <el-dropdown-item
                 command="admin-users"
                 divided
@@ -337,6 +337,7 @@ import DragResizer from '@/components/DragResizer.vue'
 import FolderEditDialog from '@/components/FolderEditDialog.vue'
 import { useConfigStore } from '@/stores/config'
 import { showAbout } from '@/composables/useAbout'
+import { IS_DESKTOP } from '@/api/local/transport'
 
 const router = useRouter()
 const route = useRoute()

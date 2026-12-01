@@ -27,6 +27,7 @@ func snapAPIRouter() *gin.Engine {
 		}
 		role := "user"
 		if c.Query("as") == "admin" {
+			uid = 2
 			role = "admin"
 		}
 		c.Set("userID", uid)
@@ -101,17 +102,16 @@ func TestSnapshotAPIFlow(t *testing.T) {
 	if w.Header().Get("X-Snapshot-Sha256") != st["sha256"] || w.Body.Len() == 0 {
 		t.Fatal("download sha/body mismatch")
 	}
-	// 4) admin 可轮询他人快照状态（运维面），但下载仍限本人
+	// 4) 非本人 admin（uid=2）可轮询他人快照状态（运维面 200），但下载严格仅限本人（404 防越权/防枚举，Wave 2 D1）。
 	w = httptest.NewRecorder()
 	r.ServeHTTP(w, httptest.NewRequest("GET", "/api/sync/snapshot/"+created.SnapshotID+"?as=admin", nil))
 	if w.Code != http.StatusOK {
 		t.Fatalf("admin status=%d", w.Code)
 	}
-	// admin 下载放行是有意设计（运维/桌面初始化经管理员取档分发）；他人普通用户仍 404（上方已钉）。
 	w = httptest.NewRecorder()
 	r.ServeHTTP(w, httptest.NewRequest("GET", "/api/sync/snapshot/"+created.SnapshotID+"/download?as=admin", nil))
-	if w.Code != http.StatusOK {
-		t.Fatalf("admin download should 200 (ops path), got %d", w.Code)
+	if w.Code != http.StatusNotFound {
+		t.Fatalf("non-owner admin download must return 404 (owner-only), got %d", w.Code)
 	}
 }
 

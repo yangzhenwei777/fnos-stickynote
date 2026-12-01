@@ -207,15 +207,25 @@ watch([sanitizedContent, previewSanitizedContent], attachPreviewCodeCopy)
 // 保存必更新 updated_at，缓存键天然失效）
 const previewCache = new Map()
 function noteHighlight(note) {
-  const key = note.id + '|' + (note.updated_at || '')
+  if (!note?.highlight) return ''
+  const key = note.id + '|' + (note.updated_at || '') + '|H:' + note.highlight
   const hit = previewCache.get(key)
   if (hit !== undefined) return hit
-  const html = note.highlight
-    ? sanitizeHighlight(note.highlight)
-    : stripHtml(note.content)
+  const html = sanitizeHighlight(note.highlight)
   if (previewCache.size >= 300) previewCache.clear()
   previewCache.set(key, html)
   return html
+}
+
+function notePreviewText(note) {
+  if (!note) return ''
+  const key = note.id + '|' + (note.updated_at || '') + '|P'
+  const hit = previewCache.get(key)
+  if (hit !== undefined) return hit
+  const text = stripHtml(note.content)
+  if (previewCache.size >= 300) previewCache.clear()
+  previewCache.set(key, text)
+  return text
 }
 
 // ---- 业务方法（组合 composables）----
@@ -552,7 +562,10 @@ onMounted(async () => {
     stopSyncRefresh = installSyncRefreshPolling(() => {
       if (isDirty.value) return
       folderStore.loadFolders()
-      loadNotes(searchQuery.value, activeTag.value, folderStore.listParam)
+      // Wave 2 (W2-F5)：已续载多页时不强行打回第 1 页（仅首页态全量刷新）
+      if (notes.value.length <= 20) {
+        loadNotes(searchQuery.value, activeTag.value, folderStore.listParam)
+      }
     })
   }
 })
@@ -695,7 +708,7 @@ watch(() => currentNote.value?.id, () => {
     noteOutline, scrollToOutlineHeading, outlineScrolling, onOutlineScroll, onOutlineWheel,
     historyDialogVisible, onHistoryRestored,
     shareDialogVisible,
-    viewContentRef, notePreviewContentRef, noteHighlight,
+    viewContentRef, notePreviewContentRef, noteHighlight, notePreviewText,
     createNewNote, handleImportFile, selectNote, enterEditMode, togglePreview, quickEditNote,
     removeNote, handleViewAction, exportNoteAsImage,
     folderPickerVisible, folderPickerTitle, folderPickerLoading, handleFolderPick,

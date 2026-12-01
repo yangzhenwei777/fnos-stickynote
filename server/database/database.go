@@ -82,10 +82,14 @@ func Init(dbPath string, appVersion string) error {
 	return nil
 }
 
-// Close 关闭数据库连接（优雅关闭用，v20.8 审计优化）。
+// Close 关闭数据库连接（优雅关闭用，v20.8 审计优化；Wave 2 W2-B5 持 dbMu 置 nil 消竞态）。
 func Close() {
-	if DB != nil {
-		DB.Close()
+	dbMu.Lock()
+	db := DB
+	DB = nil
+	dbMu.Unlock()
+	if db != nil {
+		_ = db.Close()
 	}
 }
 

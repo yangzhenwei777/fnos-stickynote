@@ -7,6 +7,7 @@ package main
 // 离线导入 = 档案可开则空票占位工保记账，不可开则引导重登）。
 
 import (
+	"context"
 	"errors"
 	"path/filepath"
 	"time"
@@ -88,6 +89,40 @@ func (l *LocalService) PortableImport(password string) (map[string]any, error) {
 	defer bootstrapMu.Unlock()
 	pauseScheduler() // Import = 脱敏/激活/重植/并入的多步换库，中途不可有并发同步轮
 	defer resumeScheduler()
+	// Wave 3 (W3-D3)：对齐 bootstrapNowCtx 的换代收口序——先让路、摘 worker、等在途轮收尾，
+	// 换库后保留旧句柄至关机关闭（不直接 old.Close 撞前端并发读），并推进 genEpoch 通知前端刷新。
+	var rebindSess *localauth.Session
+	rebindAccess := ""
+	if w := workerPtr(); w != nil {
+		rebindAccess = w.AccessToken()
+	}
+	if curDB := database.GetDB(); curDB != nil {
+		if s, _, serr := localauth.OpenSession(curDB); serr == nil {
+			rebindSess = s
+		}
+	}
+	detached := false
+	takeoverDone := false
+	if syncScheduler != nil {
+		syncScheduler.YieldInFlight()
+		detached = detachWorkerForSwap()
+		waitCtx, cancelWait := context.WithTimeout(context.Background(), swapWaitBudget)
+		idle := syncScheduler.WaitIdle(waitCtx, swapWaitBudget)
+		cancelWait()
+		if !idle {
+			if detached && rebindSess != nil {
+				mountWorker(rebindSess, rebindAccess, l.uploadDir)
+			}
+			return map[string]any{"error": "后台同步轮尚未结束，请稍后重试导入"},
+				errors.New("portable import deferred: scheduler round still in flight")
+		}
+	}
+	defer func() {
+		if !takeoverDone && detached && rebindSess != nil {
+			mountWorker(rebindSess, rebindAccess, l.uploadDir)
+		}
+	}()
+
 	res, err := portable.Import(portable.ImportOptions{ // 旧代档案/Outbox 由 Import 内部按指针自取
 		ProfileDir: profDir, UploadDir: l.uploadDir, InPath: inPath, Password: password,
 	})
@@ -98,34 +133,39 @@ func (l *LocalService) PortableImport(password string) (map[string]any, error) {
 	if oerr != nil {
 		return map[string]any{"error": oerr.Error(), "generation": res.Generation}, oerr
 	}
-	if old := database.SetDB(newDB); old != nil && old != newDB {
-		_ = old.Close()
+	old := database.SetDB(newDB)
+	setWorker(nil)
+	if old != nil && old != newDB {
+		leftoverOldGen.Store(old)
 	}
-	// worker 随迁三态：持票 = 换绑库句柄票/URL/设备全留；档案可开 = 空票占位工
-	// （批次 4 语义：同进程离线编辑不漏账）；皆不可 = 等重登（UI 据 relogin_required 引导）。
+	takeoverDone = true
+	// worker 随迁：跨服务器导入（HadProfile && !InstanceMatch）强制断开原同步绑定（remounted="none"），
+	// 防止恢复调度器后自动 Bootstrap 用旧服务器快照覆盖刚导入的数据！
 	remounted := "none"
-	sess, _, serr := localauth.OpenSession(newDB) // 导入侧重植的本机档案（DPAPI 本机可解）
-	switch {
-	case workerHasToken(workerPtr()):
-		workerPtr().RebindDB(newDB)
-		remounted = "token"
-		if serr == nil {
+	crossServer := res.HadProfile && !res.InstanceMatch
+	if !crossServer {
+		sess, _, serr := localauth.OpenSession(newDB) // 导入侧重植的本机档案（DPAPI 本机可解）
+		switch {
+		case serr == nil && rebindAccess != "":
+			mountWorker(sess, rebindAccess, l.uploadDir)
+			remounted = "token"
 			l.deviceID = sess.DeviceID
+		case serr == nil:
+			mountWorker(sess, "", l.uploadDir)
+			remounted = "placeholder"
+			l.deviceID = sess.DeviceID
+		default:
+			setWorker(nil)
 		}
-	case serr == nil:
-		mountWorker(sess, "", l.uploadDir)
-		remounted = "placeholder"
-		l.deviceID = sess.DeviceID
-	default:
-		setWorker(nil)
 	}
+	genEpoch.Add(1)
 	return map[string]any{
 		"generation": res.Generation, "backup_id": res.BackupID,
 		"attachments_merged": res.AttachmentsMerged, "note_count": res.NoteCount,
 		"outbox_pending": res.OutboxPending, "carried": res.Carried,
 		"carry_conflicts": res.CarryConflict, "cursor": res.Cursor,
 		"server_epoch": res.Epoch, "instance_id": res.InstanceID,
-		"rebind_required":  res.HadProfile && !res.InstanceMatch, // §108 跨服务器
+		"rebind_required":  crossServer, // §108 跨服务器
 		"relogin_required": remounted == "none",
 		"worker_remounted": remounted,
 	}, nil

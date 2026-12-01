@@ -32,5 +32,7 @@ func main() {
 	socketPath := flag.String("socket", cmd.DefaultSocketPath(), "unix socket 监听路径 (空=禁用；默认 TRIM_APPDEST/app.sock)")
 	flag.Parse()
 
-	cmd.StartServer(*port, *dataDir, *webDir, *uploadDir, *shareDirs, *socketPath)
+	if err := cmd.StartServer(*port, *dataDir, *webDir, *uploadDir, *shareDirs, *socketPath); err != nil {
+		os.Exit(1)
+	}
 }

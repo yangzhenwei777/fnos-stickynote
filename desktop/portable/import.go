@@ -201,10 +201,14 @@ func Import(opts ImportOptions) (*ImportResult, error) {
 		return nil, err
 	}
 	if oldDB != nil {
-		if reseeded, rerr := reseedClientProfile(oldDB, newDB); rerr != nil {
-			return nil, rerr
-		} else {
-			res.ReseededProfile = reseeded
+		// Wave 3 (W3-D3)：仅当同服务器实例（InstanceMatch）时才重植旧服务器 client_profile；
+		// 跨服务器导入禁止带入旧服务器绑定，防止恢复调度器后触发 ErrEpochChanged 自动 Bootstrap 覆盖刚导入的数据！
+		if res.InstanceMatch {
+			if reseeded, rerr := reseedClientProfile(oldDB, newDB); rerr != nil {
+				return nil, rerr
+			} else {
+				res.ReseededProfile = reseeded
+			}
 		}
 		c, cf, dp, cerr := bootstrap.CarryOverOutbox(oldDB, newDB)
 		if cerr != nil {

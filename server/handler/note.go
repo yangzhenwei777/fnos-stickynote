@@ -185,6 +185,9 @@ func UpdateNote(c *gin.Context) {
 	if !checkContentLimit(c, req.Content) {
 		return
 	}
+	if !ensureNoteUnlocked(c, id, false) {
+		return
+	}
 
 	// 加密笔记编辑（v20.0）：验证密码 → 解密 → 更新 → 重加密 → 落库。
 	// 不验证密码的加密笔记直接拒绝（前端应先要求密码）。
@@ -250,6 +253,9 @@ func DeleteNote(c *gin.Context) {
 		c.JSON(http.StatusBadRequest, gin.H{"error": "无效的笔记ID"})
 		return
 	}
+	if !ensureNoteUnlocked(c, id, false) {
+		return
+	}
 
 	// v21.67 P2-01：移除 handler 层的旧 content 正则缓存——DeleteNote 内部已
 	// 统一用 note_uploads 计算 trash_upload_bytes，避免两套逻辑算出的值互相覆盖。
@@ -285,6 +291,13 @@ func BatchDeleteNotes(c *gin.Context) {
 	var req batchRequest
 	if err := c.ShouldBindJSON(&req); err != nil {
 		c.JSON(http.StatusBadRequest, gin.H{"error": "请提供要删除的笔记 ID 列表"})
+		return
+	}
+	if locked, err := model.AnyFolderLockedForNotes(req.IDs, userID.(int64), folderGrants(c)); err != nil {
+		c.JSON(http.StatusInternalServerError, gin.H{"error": "校验文件夹权限失败"})
+		return
+	} else if locked {
+		respondFolderLocked(c)
 		return
 	}
 

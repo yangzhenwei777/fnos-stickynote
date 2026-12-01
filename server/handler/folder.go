@@ -72,6 +72,10 @@ func UpdateFolder(c *gin.Context) {
 		return
 	}
 	userID, _ := c.Get("userID")
+	if folderRequiresUnlock(c, id) {
+		respondFolderLocked(c)
+		return
+	}
 
 	if req.Name != "" {
 		// P1 批次2：委托 Facade——事务内 version++ + FOLDER UPDATE 事件（§18）。

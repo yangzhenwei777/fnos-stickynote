@@ -127,7 +127,7 @@ function waitForPeerRefresh(oldAccess, timeoutMs = 5000) {
   })
 }
 
-function refreshSession() {
+export function refreshSession() {
   // 显式登出后禁止复活：直接拒绝，走下方登出清理（清 token + 跳登录页）
   if (localStorage.getItem(LOGGED_OUT_KEY)) {
     return Promise.reject(new Error('logged out'))

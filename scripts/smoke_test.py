@@ -2037,7 +2037,7 @@ def main():
         # socket 文件产生 + 残留自愈。socket→handler 全链由 Go 单测 TestSocketHTTPRoundTrip
         # 钉死；本节钉「双监听并存不互相破坏 + 启动/退出 socket 文件生命周期」。
         # ------------------------------------------------------------------
-        print("== 33. 版本历史（2.5.0；操作快照/详情/恢复/加密边界）==")
+        print("== 33b. 版本历史（2.5.0；操作快照/详情/恢复/加密边界）==")
         s, j, _, _ = req("POST", "/api/notes", {"title": "历史测试", "content": "<p>v1</p>"}, cookies=sca)
         hist_nid = (j or {}).get("id")
         check("33.1 创建历史测试笔记", s in (200, 201) and bool(hist_nid), f"status={s}")
@@ -2147,17 +2147,18 @@ def main():
         print("== 35. 统一网关模式双监听（v2.2.0）==")
         sock_path = os.path.join(data_dir, "gw.sock")
         dd35 = tempfile.mkdtemp(prefix="sticky-note-smoke-gw-")
+        port35 = _free_port()
         env35 = dict(os.environ)
         env35.pop("JWT_SECRET", None)
         env35["NOTEPAD_DISABLE_RATE_LIMIT"] = "1"
-        args35 = [BIN, "-port=18905", "-socket=" + sock_path, "-web-dir=" + WEB,
+        args35 = [BIN, f"-port={port35}", "-socket=" + sock_path, "-web-dir=" + WEB,
                   "-data-dir=" + dd35, "-upload-dir=" + os.path.join(dd35, "upload")]
 
         def _spawn35():
             return subprocess.Popen(args35, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL, env=env35)
 
         def _health35():
-            c = http.client.HTTPConnection("127.0.0.1:18905", timeout=5)
+            c = http.client.HTTPConnection(f"127.0.0.1:{port35}", timeout=5)
             try:
                 c.request("GET", "/api/health")
                 r = c.getresponse()

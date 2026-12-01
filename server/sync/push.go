@@ -7,6 +7,8 @@ import (
 	"encoding/json"
 	"errors"
 	"net/http"
+	"strconv"
+	"strings"
 
 	"github.com/gin-gonic/gin"
 
@@ -14,6 +16,7 @@ import (
 	"stickynote/database"
 	"stickynote/htmltext"
 	"stickynote/model"
+	"stickynote/notetext"
 	"stickynote/syncspec"
 )
 
@@ -247,6 +250,49 @@ func classifyMiss(tx *sql.Tx, uid int64, syncID string, wantLive bool) (int64, s
 	return v, CodeConflict
 }
 
+// pushContentLimitBytes 读取单篇正文上限（与 handler.checkContentLimit 同口径，默认 512KB，0=不限）。
+func pushContentLimitBytes() int {
+	maxKB := 512
+	if v, err := model.GetConfig("max_note_content_kb"); err == nil {
+		if n, err := strconv.Atoi(strings.TrimSpace(v)); err == nil && n >= 0 {
+			maxKB = n
+		}
+	}
+	if maxKB == 0 {
+		return 0
+	}
+	return maxKB * 1024
+}
+
+// pushNotesQuota 读取每用户笔记数上限（与 handler.CreateNote 同口径，默认 1000，0=不限）。
+func pushNotesQuota() int {
+	limit := 1000
+	if v, err := model.GetConfig("max_notes_per_user"); err == nil {
+		if n, err := strconv.Atoi(strings.TrimSpace(v)); err == nil && n >= 0 {
+			limit = n
+		}
+	}
+	return limit
+}
+
+// sanitizePushNote 统一执行标题与正文消毒及正文大小上限检查（Wave 2 W2-B3）。
+func sanitizePushNote(p *NotePayload) (title, content, contentText string, errMsg string) {
+	title = notetext.Title(p.Title)
+	if p.IsEncrypted {
+		content = ""
+		contentText = ""
+	} else {
+		content = notetext.Content(p.Content)
+		contentText = htmltext.ToText(content)
+	}
+	if maxBytes := pushContentLimitBytes(); maxBytes > 0 {
+		if len(content) > maxBytes || len(p.EncryptedContent) > maxBytes {
+			return "", "", "", "content too large"
+		}
+	}
+	return title, content, contentText, ""
+}
+
 func opCreate(tx *sql.Tx, uid int64, op PushOp) (int64, int64, string, string) {
 	var p NotePayload
 	if err := json.Unmarshal(op.Payload, &p); err != nil || p.SyncID == "" {
@@ -264,6 +310,19 @@ func opCreate(tx *sql.Tx, uid int64, op PushOp) (int64, int64, string, string) {
 	if !errors.Is(err, sql.ErrNoRows) {
 		return 0, 0, "INTERNAL", err.Error()
 	}
+	title, content, contentText, sizeErr := sanitizePushNote(&p)
+	if sizeErr != "" {
+		return 0, 0, CodeBatchProtocol, sizeErr
+	}
+	if limit := pushNotesQuota(); limit > 0 {
+		var cur int
+		if err := tx.QueryRow(`SELECT COUNT(*) FROM notes WHERE user_id = ? AND deleted_at IS NULL`, uid).Scan(&cur); err != nil {
+			return 0, 0, "INTERNAL", err.Error()
+		}
+		if cur >= limit {
+			return 0, 0, CodeBatchProtocol, "quota exceeded"
+		}
+	}
 	var folderID *int64
 	if p.FolderSyncID != nil && *p.FolderSyncID != "" {
 		var fid int64
@@ -276,7 +335,7 @@ func opCreate(tx *sql.Tx, uid int64, op PushOp) (int64, int64, string, string) {
 	res, err := tx.Exec(`INSERT INTO notes (user_id, title, content, content_text, tags, is_encrypted,
 			encrypt_password_hash, encrypted_content, folder_id, sync_id)
 		VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
-		uid, p.Title, p.Content, htmltext.ToText(p.Content), p.Tags, p.IsEncrypted,
+		uid, title, content, contentText, p.Tags, p.IsEncrypted,
 		p.EncryptPasswordHash, p.EncryptedContent, folderID, p.SyncID)
 	if err != nil {
 		return 0, 0, "INTERNAL", err.Error()
@@ -285,7 +344,7 @@ func opCreate(tx *sql.Tx, uid int64, op PushOp) (int64, int64, string, string) {
 	if err := model.SyncNoteTagsTx(tx, id, p.Tags); err != nil {
 		return 0, 0, "INTERNAL", err.Error()
 	}
-	if err := database.SyncNoteUploadsTx(tx, id, uid, p.Content); err != nil {
+	if err := database.SyncNoteUploadsTx(tx, id, uid, content); err != nil {
 		return 0, 0, "INTERNAL", err.Error()
 	}
 	return id, 1, CodeAcked, ""
@@ -295,6 +354,10 @@ func opCasUpdate(tx *sql.Tx, uid int64, op PushOp) (int64, int64, string, string
 	var p NotePayload
 	if err := json.Unmarshal(op.Payload, &p); err != nil || op.BaseVersion == nil {
 		return 0, 0, CodeBatchProtocol, "payload/base_version required"
+	}
+	title, content, contentText, sizeErr := sanitizePushNote(&p)
+	if sizeErr != "" {
+		return 0, 0, CodeBatchProtocol, sizeErr
 	}
 	var noteID int64
 	err := tx.QueryRow(`SELECT id FROM notes WHERE user_id = ? AND sync_id = ?`, uid, op.EntitySyncID).Scan(&noteID)
@@ -316,11 +379,15 @@ func opCasUpdate(tx *sql.Tx, uid int64, op PushOp) (int64, int64, string, string
 		}
 		folderID = &fid
 	}
-	// 附件关系以 refs 为权威（§29/§67）：先删旧关系再按 refs 重建（文件本体由上传通道先行保证）。
+	// Wave 2 (W2-B3)：补齐 is_encrypted / encrypt_password_hash / encrypted_content 三列更新，
+	// 并同步经 notetext 消毒后的 title/content。
 	res, err := tx.Exec(`UPDATE notes SET title = ?, content = ?, content_text = ?, tags = ?, folder_id = ?,
+			is_encrypted = ?, encrypt_password_hash = ?, encrypted_content = ?,
 			version = version + 1, updated_at = CURRENT_TIMESTAMP
 		WHERE id = ? AND user_id = ? AND deleted_at IS NULL AND version = ?`,
-		p.Title, p.Content, htmltext.ToText(p.Content), p.Tags, folderID, noteID, uid, *op.BaseVersion)
+		title, content, contentText, p.Tags, folderID,
+		p.IsEncrypted, p.EncryptPasswordHash, p.EncryptedContent,
+		noteID, uid, *op.BaseVersion)
 	if err != nil {
 		return 0, 0, "INTERNAL", err.Error()
 	}
@@ -331,7 +398,7 @@ func opCasUpdate(tx *sql.Tx, uid int64, op PushOp) (int64, int64, string, string
 	if err := model.SyncNoteTagsTx(tx, noteID, p.Tags); err != nil {
 		return 0, 0, "INTERNAL", err.Error()
 	}
-	if err := database.SyncNoteUploadsTx(tx, noteID, uid, p.Content); err != nil {
+	if err := database.SyncNoteUploadsTx(tx, noteID, uid, content); err != nil {
 		return 0, 0, "INTERNAL", err.Error()
 	}
 	var v int64
@@ -362,6 +429,9 @@ func opPurge(tx *sql.Tx, uid int64, op PushOp) (int64, int64, string, string) {
 	if !deletedAt.Valid {
 		return id, ver, CodeConflict, "purge requires trashed note (soft-delete first)"
 	}
+	// Wave 3 (W3-B4)：显式级联清理 note_history / note_shares。
+	_, _ = tx.Exec(`DELETE FROM note_history WHERE note_id = ?`, id)
+	_, _ = tx.Exec(`DELETE FROM note_shares WHERE note_id = ?`, id)
 	if _, err := tx.Exec(`DELETE FROM notes WHERE id = ? AND user_id = ?`, id, uid); err != nil {
 		return 0, 0, "INTERNAL", err.Error()
 	}
@@ -376,6 +446,9 @@ func opSoftDelete(tx *sql.Tx, uid int64, op PushOp) (int64, int64, string, strin
 	err := tx.QueryRow(`SELECT id FROM notes WHERE user_id = ? AND sync_id = ?`, uid, op.EntitySyncID).Scan(&noteID)
 	if errors.Is(err, sql.ErrNoRows) {
 		return 0, 0, CodeEntityGone, ""
+	}
+	if err != nil {
+		return 0, 0, "INTERNAL", err.Error()
 	}
 	res, err := tx.Exec(`UPDATE notes SET deleted_at = CURRENT_TIMESTAMP, version = version + 1
 		WHERE id = ? AND user_id = ? AND deleted_at IS NULL AND version = ?`, noteID, uid, *op.BaseVersion)
@@ -401,6 +474,9 @@ func opRestore(tx *sql.Tx, uid int64, op PushOp) (int64, int64, string, string) 
 	err := tx.QueryRow(`SELECT id FROM notes WHERE user_id = ? AND sync_id = ?`, uid, op.EntitySyncID).Scan(&noteID)
 	if errors.Is(err, sql.ErrNoRows) {
 		return 0, 0, CodeEntityGone, ""
+	}
+	if err != nil {
+		return 0, 0, "INTERNAL", err.Error()
 	}
 	res, err := tx.Exec(`UPDATE notes SET deleted_at = NULL, trash_upload_bytes = 0, version = version + 1
 		WHERE id = ? AND user_id = ? AND deleted_at IS NOT NULL AND version = ?`, noteID, uid, *op.BaseVersion)

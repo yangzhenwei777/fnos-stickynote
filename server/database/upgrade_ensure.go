@@ -18,6 +18,23 @@ func ensureFTS5() error {
 		return err
 	}
 	if ftsHas {
+		// Wave 4 (W4-P1)：幂等升级既有库的 notes_fts_au 触发器，限定 OF title, content_text，
+		// 避免软删/改文件夹/改 version 等元数据更新触发无谓的 FTS5 索引重建。
+		var auSQL string
+		if qerr := DB.QueryRow(`SELECT COALESCE(sql, '') FROM sqlite_master WHERE type='trigger' AND name='notes_fts_au'`).Scan(&auSQL); qerr == nil &&
+			auSQL != "" && !strings.Contains(strings.ToUpper(auSQL), "OF TITLE, CONTENT_TEXT") {
+			if _, derr := DB.Exec(`DROP TRIGGER IF EXISTS notes_fts_au`); derr == nil {
+				if _, cerr := DB.Exec(`CREATE TRIGGER notes_fts_au AFTER UPDATE OF title, content_text ON notes BEGIN
+					INSERT INTO notes_fts(notes_fts, rowid, title, content_text) VALUES('delete', old.id, old.title, old.content_text);
+					INSERT INTO notes_fts(rowid, title, content_text) VALUES (new.id, new.title, new.content_text);
+				END`); cerr != nil {
+					logger.Error("upgrade notes_fts_au trigger failed: %v", cerr)
+				} else {
+					logger.Info("Schema: upgraded notes_fts_au trigger to OF title, content_text")
+				}
+			}
+		}
+		ensurePerfIndexes()
 		return nil
 	}
 
@@ -32,7 +49,7 @@ func ensureFTS5() error {
 		`CREATE TRIGGER notes_fts_ad AFTER DELETE ON notes BEGIN
 			INSERT INTO notes_fts(notes_fts, rowid, title, content_text) VALUES('delete', old.id, old.title, old.content_text);
 		END`,
-		`CREATE TRIGGER notes_fts_au AFTER UPDATE ON notes BEGIN
+		`CREATE TRIGGER notes_fts_au AFTER UPDATE OF title, content_text ON notes BEGIN
 			INSERT INTO notes_fts(notes_fts, rowid, title, content_text) VALUES('delete', old.id, old.title, old.content_text);
 			INSERT INTO notes_fts(rowid, title, content_text) VALUES (new.id, new.title, new.content_text);
 		END`,
@@ -47,8 +64,29 @@ func ensureFTS5() error {
 	if _, err := DB.Exec(`INSERT INTO notes_fts(notes_fts) VALUES('rebuild')`); err != nil {
 		return fmt.Errorf("failed to rebuild notes_fts: %w", err)
 	}
+	ensurePerfIndexes()
 	logger.Info("FTS5 full-text index initialized (trigram, external content)")
 	return nil
+}
+
+// ensurePerfIndexes 幂等补齐大库高频查询复合索引（Wave 4 W4-P1）。
+func ensurePerfIndexes() {
+	stmts := []struct {
+		table string
+		sql   string
+	}{
+		{"notes", `CREATE INDEX IF NOT EXISTS idx_notes_user_del_folder_upd ON notes(user_id, deleted_at, folder_id, updated_at DESC)`},
+		{"note_tags", `CREATE INDEX IF NOT EXISTS idx_note_tags_tag_note ON note_tags(tag, note_id)`},
+		{"uploads", `CREATE INDEX IF NOT EXISTS idx_uploads_user_status_chg ON uploads(user_id, status, status_changed_at)`},
+		{"sync_changes", `CREATE INDEX IF NOT EXISTS idx_sync_changes_user_seq ON sync_changes(user_id, change_seq)`},
+	}
+	for _, s := range stmts {
+		if ok, err := tableExists(s.table); err == nil && ok {
+			if _, err := DB.Exec(s.sql); err != nil {
+				logger.Error("ensurePerfIndexes (%s) failed: %v", s.table, err)
+			}
+		}
+	}
 }
 
 // v20.8 管理员操作日志表

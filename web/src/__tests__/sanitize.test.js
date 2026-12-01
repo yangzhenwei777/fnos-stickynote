@@ -65,6 +65,19 @@ describe('sanitizeNoteHtml — 安全不变量', () => {
     expect(out).not.toContain('onclick')
     expect(out).toContain('width: 100%')
   })
+
+  it('Wave 2 W2-F4：剥除钓鱼 style（position/url）并保留合法排版样式', () => {
+    const out = sanitizeNoteHtml('<div style="position:fixed;inset:0;background:url(https://evil.test/x);color:#123456;font-size:14px">安全正文</div>')
+    expect(out).not.toContain('position')
+    expect(out).not.toContain('url(')
+    expect(out).toContain('color: #123456')
+    expect(out).toContain('font-size: 14px')
+  })
+
+  it('Wave 2 W2-F4：剥除非 checkbox 与 taskItem 外的孤立 input', () => {
+    const out = sanitizeNoteHtml('<p><input type="password" value="x"><input type="checkbox"></p>')
+    expect(out).not.toContain('<input')
+  })
 })
 
 describe('sanitizeHighlight — 列表高亮片段', () => {

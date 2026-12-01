@@ -10,6 +10,7 @@ import (
 	"os/signal"
 	"path/filepath"
 	"strings"
+	"sync"
 	"syscall"
 	"time"
 
@@ -29,7 +30,7 @@ import (
 
 var appVersion = "dev"
 
-func StartServer(port int, dataDir, webDir, uploadDir, shareDirs, socketPath string) {
+func StartServer(port int, dataDir, webDir, uploadDir, shareDirs, socketPath string) error {
 	// 生产模式（v18.6）：GIN_MODE 未显式设置时默认 release，
 	// 避免 debug 模式的冗余控制台输出与调试警告页。
 	if os.Getenv("GIN_MODE") == "" {
@@ -40,7 +41,7 @@ func StartServer(port int, dataDir, webDir, uploadDir, shareDirs, socketPath str
 
 	if err := logger.Init(cfg.LogDir()); err != nil {
 		fmt.Printf("Failed to initialize logger: %v\n", err)
-		return
+		return err
 	}
 	defer logger.Close()
 
@@ -69,12 +70,12 @@ func StartServer(port int, dataDir, webDir, uploadDir, shareDirs, socketPath str
 		// 绝不能继续开库对外服务（否则会把可自动修复的问题演变成用户继续写入后的数据分叉）。
 		// 停止启动，等人工介入（CLI restore-backup 或清理 journal/.pre-restore）。
 		logger.Error("Restore startup recovery failed, refusing to start (manual intervention required): %v", err)
-		return
+		return err
 	}
 
 	if err := database.Init(cfg.DBPath(), appVersion); err != nil {
 		logger.Error("Failed to initialize database: %v", err)
-		return
+		return err
 	}
 	// v1.0.175 P0-D：同步端点的实例身份来源（.instance_id 所在 DataDir，§22 单一权威）。
 	syncsrv.Configure(cfg.DataDir)
@@ -120,21 +121,42 @@ func StartServer(port int, dataDir, webDir, uploadDir, shareDirs, socketPath str
 		// 只读计算（事务安全）；'' 行的权威落库由下方回填任务收敛。
 		return model.FileSHA256(filepath.Join(uploadPath, filepath.Base(filename)))
 	}
+	// Wave 2 (W2-B5)：后台协程统一接入可取消上下文 + WaitGroup 排空，且每轮 DB 操作受 RestorationGate 保护。
+	bgCtx, bgCancel := context.WithCancel(context.Background())
+	var bgWG sync.WaitGroup
+	runWithRestoreGuard := func(fn func()) {
+		if !database.TryEnterRequest() {
+			return // 在线恢复窗口内跳过本轮后台任务，避免 Close~Reopen 窗口触库
+		}
+		defer database.ExitRequest()
+		fn()
+	}
+
 	// P1 批次3（ADR-003 R3）：低优先级历史回填——每批 50、批间 sleep 2s 让出写锁；
 	// 天然断点续传（'' 即进度标记），收敛后任务自然退出；重启幂等重跑。
+	bgWG.Add(1)
 	go func() {
+		defer bgWG.Done()
 		for {
-			done, remaining, err := model.BackfillUploadHashesOnce(uploadPath, 50)
-			if err != nil {
-				logger.Error("uploads sha256 backfill round failed: %v", err)
-			}
-			if remaining <= 0 {
-				if done > 0 {
+			var remaining int
+			runWithRestoreGuard(func() {
+				done, rem, err := model.BackfillUploadHashesOnce(uploadPath, 50)
+				if err != nil {
+					logger.Error("uploads sha256 backfill round failed: %v", err)
+				}
+				if rem <= 0 && done > 0 {
 					logger.Info("uploads sha256 backfill complete (%d rows this run)", done)
 				}
+				remaining = rem
+			})
+			if remaining <= 0 {
 				return
 			}
-			time.Sleep(2 * time.Second)
+			select {
+			case <-bgCtx.Done():
+				return
+			case <-time.After(2 * time.Second):
+			}
 		}
 	}()
 
@@ -171,34 +193,44 @@ func StartServer(port int, dataDir, webDir, uploadDir, shareDirs, socketPath str
 
 	// 版本历史：每 10 分钟自动快照有变更的笔记；每 24h 按份数/天数/空间上限清理。
 	// 三项历史配置已迁到系统配置页，保存后通过信号立即按新值清理，无需重启。
+	bgWG.Add(1)
 	go func() {
-		if n, err := model.CleanupNoteHistoryWithConfig(); err != nil {
-			logger.Error("CleanupNoteHistory (startup): %v", err)
-		} else if n > 0 {
-			logger.Info("CleanupNoteHistory (startup): removed %d", n)
-		}
+		defer bgWG.Done()
+		runWithRestoreGuard(func() {
+			if n, err := model.CleanupNoteHistoryWithConfig(); err != nil {
+				logger.Error("CleanupNoteHistory (startup): %v", err)
+			} else if n > 0 {
+				logger.Info("CleanupNoteHistory (startup): removed %d", n)
+			}
+		})
 		snapTicker := time.NewTicker(10 * time.Minute)
 		defer snapTicker.Stop()
 		cleanTicker := time.NewTicker(24 * time.Hour)
 		defer cleanTicker.Stop()
 		runCleanup := func(reason string) {
-			if n, err := model.CleanupNoteHistoryWithConfig(); err != nil {
-				logger.Error("CleanupNoteHistory (%s): %v", reason, err)
-			} else if n > 0 {
-				logger.Info("CleanupNoteHistory (%s): removed %d", reason, n)
-			}
+			runWithRestoreGuard(func() {
+				if n, err := model.CleanupNoteHistoryWithConfig(); err != nil {
+					logger.Error("CleanupNoteHistory (%s): %v", reason, err)
+				} else if n > 0 {
+					logger.Info("CleanupNoteHistory (%s): removed %d", reason, n)
+				}
+			})
 		}
 		for {
 			select {
+			case <-bgCtx.Done():
+				return
 			case <-snapTicker.C:
-				if maxPerNote, _, _ := model.GetHistoryConfig(); maxPerNote == 0 {
-					continue // 历史已停止生成新快照
-				}
-				if n, err := model.SnapshotRecentNotes(200); err != nil {
-					logger.Error("SnapshotRecentNotes: %v", err)
-				} else if n > 0 {
-					logger.Info("SnapshotRecentNotes: %d snapshots", n)
-				}
+				runWithRestoreGuard(func() {
+					if maxPerNote, _, _ := model.GetHistoryConfig(); maxPerNote == 0 {
+						return // 历史已停止生成新快照
+					}
+					if n, err := model.SnapshotRecentNotes(200); err != nil {
+						logger.Error("SnapshotRecentNotes: %v", err)
+					} else if n > 0 {
+						logger.Info("SnapshotRecentNotes: %d snapshots", n)
+					}
+				})
 			case <-cleanTicker.C:
 				runCleanup("daily")
 			case <-model.HistoryCleanupSignal():
@@ -211,33 +243,47 @@ func StartServer(port int, dataDir, webDir, uploadDir, shareDirs, socketPath str
 	// trash_retention_days=0（默认）时 CleanExpiredTrash 内部直接返回，零开销。
 	// v21.97（审计 P-03 整改）：启动时先执行一次清理，避免「首次 6 小时」窗口内
 	// 过期会话堆积（此前仅等定时器首次 tick）。
+	bgWG.Add(1)
 	go func() {
-		database.CleanExpiredTrash(uploadPath)
-		database.CleanOrphanUploads(uploadPath)
-		database.CleanStagedUploads(uploadPath)
-		database.CleanPendingUploads(uploadPath)
-		syncsrv.ScanSnapshots() // 批次5：快照 TTL/孤儿文件扫描（§46/§48）
-		// N-04'（v1.0.134 审计整改）：清理过期 refresh 会话，
-		// 防止 refresh_sessions 表随轮转无限增长（此前该函数全仓无调用点）。
-		if n, err := model.CleanupExpiredRefreshSessions(); err != nil {
-			logger.Error("CleanupExpiredRefreshSessions: %v", err)
-		} else if n > 0 {
-			logger.Info("CleanupExpiredRefreshSessions: removed %d expired sessions (startup)", n)
+		defer bgWG.Done()
+		runPeriodic := func(startup bool) {
+			runWithRestoreGuard(func() {
+				backup.TryRunGC(func() {
+					database.CleanExpiredTrash(uploadPath)
+					database.CleanOrphanUploads(uploadPath)
+					database.CleanStagedUploads(uploadPath)
+					database.CleanPendingUploads(uploadPath)
+					if ne, nf := syncsrv.ScanSnapshots(); !startup && (ne > 0 || nf > 0) {
+						logger.Info("ScanSnapshots: expired=%d orphan-files=%d", ne, nf)
+					}
+					if np, perr := syncsrv.GCOrphanPayloads(); perr != nil {
+						logger.Error("GCOrphanPayloads: %v", perr)
+					} else if np > 0 {
+						logger.Info("GCOrphanPayloads: removed %d orphan payload(s)", np)
+					}
+				})
+				// N-04'（v1.0.134 审计整改）：清理过期 refresh 会话，
+				// 防止 refresh_sessions 表随轮转无限增长（此前该函数全仓无调用点）。
+				if n, err := model.CleanupExpiredRefreshSessions(); err != nil {
+					logger.Error("CleanupExpiredRefreshSessions: %v", err)
+				} else if n > 0 {
+					if startup {
+						logger.Info("CleanupExpiredRefreshSessions: removed %d expired sessions (startup)", n)
+					} else {
+						logger.Info("CleanupExpiredRefreshSessions: removed %d expired sessions", n)
+					}
+				}
+			})
 		}
+		runPeriodic(true)
 		ticker := time.NewTicker(6 * time.Hour)
 		defer ticker.Stop()
-		for range ticker.C {
-			database.CleanExpiredTrash(uploadPath)
-			database.CleanOrphanUploads(uploadPath)
-			database.CleanStagedUploads(uploadPath)
-			database.CleanPendingUploads(uploadPath)
-			if ne, nf := syncsrv.ScanSnapshots(); ne > 0 || nf > 0 {
-				logger.Info("ScanSnapshots: expired=%d orphan-files=%d", ne, nf)
-			}
-			if n, err := model.CleanupExpiredRefreshSessions(); err != nil {
-				logger.Error("CleanupExpiredRefreshSessions: %v", err)
-			} else if n > 0 {
-				logger.Info("CleanupExpiredRefreshSessions: removed %d expired sessions", n)
+		for {
+			select {
+			case <-bgCtx.Done():
+				return
+			case <-ticker.C:
+				runPeriodic(false)
 			}
 		}
 	}()
@@ -261,10 +307,30 @@ func StartServer(port int, dataDir, webDir, uploadDir, shareDirs, socketPath str
 		MaxHeaderBytes:    1 << 20,           // 1MB 头上限
 	}
 
+	var cleanupOnce sync.Once
+	drainBgAndCloseDB := func() {
+		cleanupOnce.Do(func() {
+			close(backupStop) // 停调度循环（在跑的备份 job 靠 .backup.lock/幂等在下次启动收敛）
+			bgCancel()
+			bgDone := make(chan struct{})
+			go func() {
+				bgWG.Wait()
+				close(bgDone)
+			}()
+			select {
+			case <-bgDone:
+			case <-time.After(3 * time.Second):
+				logger.Error("Background workers drain timed out after 3s")
+			}
+			database.Close()
+		})
+	}
+
 	tcpLn, err := net.Listen("tcp", fmt.Sprintf(":%d", cfg.Port))
 	if err != nil {
 		logger.Error("Failed to listen TCP :%d: %v", cfg.Port, err)
-		return
+		drainBgAndCloseDB()
+		return err
 	}
 
 	var unixLn net.Listener
@@ -275,7 +341,8 @@ func StartServer(port int, dataDir, webDir, uploadDir, shareDirs, socketPath str
 			// 「进程活着但官方入口打不开」的静默瘫痪形态，宁可启动失败让 supervisor 重试。
 			logger.Error("Failed to listen unix socket %s, refusing to start: %v", socketPath, err)
 			_ = tcpLn.Close()
-			return
+			drainBgAndCloseDB()
+			return err
 		}
 	}
 
@@ -286,7 +353,8 @@ func StartServer(port int, dataDir, webDir, uploadDir, shareDirs, socketPath str
 	}
 
 	// 优雅关闭（v20.8 审计优化）：监听 SIGTERM/SIGINT，
-	// 收到信号后关闭 HTTP Server 与数据库连接，避免 WAL/SHM 脏文件。
+	// 收到信号后关闭 HTTP Server、排空后台协程并关闭数据库连接，避免 WAL/SHM 脏文件。
+	shutdownDone := make(chan struct{})
 	go func() {
 		quit := make(chan os.Signal, 1)
 		signal.Notify(quit, syscall.SIGTERM, syscall.SIGINT)
@@ -300,17 +368,20 @@ func StartServer(port int, dataDir, webDir, uploadDir, shareDirs, socketPath str
 			logger.Error("Server forced to shutdown: %v", err)
 		}
 		cleanupUnixSocket(socketPath) // v2.2.0：优雅退出摘除 socket 文件（幂等，方案 §1.1 #4）
-		close(backupStop)             // 停调度循环（在跑的备份 job 靠 .backup.lock/幂等在下次启动收敛）
-		database.Close()
-		logger.Close()
+		drainBgAndCloseDB()
 		logger.Info("Server exited")
+		close(shutdownDone)
 	}()
 
-	// 主 goroutine 等 TCP serve 结束：Shutdown 关闭全部 listener 后返回 ErrServerClosed；
-	// TCP 端口被占等启动期失败也从此通道冒出 → 整进程退出，supervisor 3s 重试。
+	// 主 goroutine 等 serve 结束：Shutdown 关闭全部 listener 后返回 ErrServerClosed；
+	// TCP 端口被占等启动期/运行期异常返回非 nil error → main.go os.Exit(1)，supervisor 3s 重试。
 	if err := <-serveErr; err != nil && err != http.ErrServerClosed {
 		logger.Error("Server failed: %v", err)
+		drainBgAndCloseDB()
+		return err
 	}
+	<-shutdownDone
+	return nil
 }
 
 func SetVersionInfo(version, buildTime, gitCommit string) {

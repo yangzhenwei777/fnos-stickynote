@@ -67,9 +67,11 @@ func CleanExpiredTrash(uploadDir string) {
 		deletable = append(deletable, n)
 	}
 
-	// 2. 删笔记（级联删 note_uploads）
+	// 2. 删笔记（显式级联清理 note_history / note_shares，避免无 CASCADE 旧库残留孤儿）
 	deleted := 0
 	for _, n := range deletable {
+		_, _ = DB.Exec("DELETE FROM note_history WHERE note_id = ?", n.id)
+		_, _ = DB.Exec("DELETE FROM note_shares WHERE note_id = ?", n.id)
 		if _, err := DB.Exec("DELETE FROM notes WHERE id = ?", n.id); err != nil {
 			logger.Error("CleanExpiredTrash: delete note %d failed: %v", n.id, err)
 			continue

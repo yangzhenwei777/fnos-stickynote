@@ -6,6 +6,7 @@ import (
 	"strconv"
 
 	"stickynote/app"
+	"stickynote/backup"
 	"stickynote/database"
 	"stickynote/logger"
 	"stickynote/model"
@@ -48,6 +49,9 @@ func RestoreNote(c *gin.Context) {
 		c.JSON(http.StatusBadRequest, gin.H{"error": "无效的笔记ID"})
 		return
 	}
+	if !ensureNoteUnlocked(c, id, true) {
+		return
+	}
 	// P2 批次1（§129 门禁）：委托 app Facade——事务内 version++ + RESTORE 事件（§59）。
 	if err := app.NewServerNoteService(0).RestoreNote(id, userID.(int64)); err != nil {
 		c.JSON(http.StatusNotFound, gin.H{"error": "笔记不存在或不在回收站中"})
@@ -78,6 +82,9 @@ func PermanentDeleteNote(c *gin.Context) {
 		c.JSON(http.StatusBadRequest, gin.H{"error": "无效的笔记ID"})
 		return
 	}
+	if !ensureNoteUnlocked(c, id, true) {
+		return
+	}
 
 	// v21.58 F-02: 删除前读取附件清单（note_uploads 随笔记级联删除，删后不可再查）。
 	// 此前用 model.GetNote 读 content，但 GetNote 只查 deleted_at IS NULL，
@@ -97,9 +104,11 @@ func PermanentDeleteNote(c *gin.Context) {
 	}
 
 	if len(filenames) > 0 && uploadDir != "" {
-		if cleaned := database.DeleteOrphanUploadFiles(uploadDir, filenames, userID.(int64)); cleaned > 0 {
-			logger.Info("PermanentDelete: cleaned %d orphan upload file(s) for note %d", cleaned, id)
-		}
+		backup.TryRunGC(func() {
+			if cleaned := database.DeleteOrphanUploadFiles(uploadDir, filenames, userID.(int64)); cleaned > 0 {
+				logger.Info("PermanentDelete: cleaned %d orphan upload file(s) for note %d", cleaned, id)
+			}
+		})
 	}
 
 	c.JSON(http.StatusOK, gin.H{"message": "已彻底删除"})
@@ -111,14 +120,16 @@ func EmptyTrash(c *gin.Context) {
 	userID, _ := c.Get("userID")
 	// E7：委托 app Facade——同事务内**删除前**为每条产 PURGE 事件（客户端据此物理清理
 	// 本地行），随后批量物理删。此前直调 model 不发事件 → 客户端永留僵尸行。
-	deletedCount, uploadNames, err := app.NewServerNoteService(0).EmptyTrash(userID.(int64))
+	deletedCount, uploadNames, err := app.NewServerNoteService(0).EmptyTrash(userID.(int64), folderGrants(c))
 	if err != nil {
 		c.JSON(http.StatusInternalServerError, gin.H{"error": "清空回收站失败"})
 		return
 	}
 	cleaned := 0
 	if len(uploadNames) > 0 && uploadDir != "" {
-		cleaned = database.DeleteOrphanUploadFiles(uploadDir, uploadNames, userID.(int64))
+		backup.TryRunGC(func() {
+			cleaned = database.DeleteOrphanUploadFiles(uploadDir, uploadNames, userID.(int64))
+		})
 	}
 	if cleaned > 0 {
 		logger.Info("EmptyTrash: cleaned %d orphan upload file(s) from %d notes", cleaned, deletedCount)

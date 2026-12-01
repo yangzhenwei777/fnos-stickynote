@@ -23,6 +23,7 @@
         </div>
         <div class="menu-list">
           <div
+            v-if="!IS_DESKTOP"
             class="menu-item"
             :class="{ active: activeTab === 'password' }"
             @click="activeTab = 'password'"
@@ -31,6 +32,7 @@
             <span>密码修改</span>
           </div>
           <div
+            v-if="!IS_DESKTOP"
             class="menu-item"
             :class="{ active: activeTab === 'security' }"
             @click="activeTab = 'security'"
@@ -47,6 +49,7 @@
             <span>用量</span>
           </div>
           <div
+            v-if="!IS_DESKTOP"
             class="menu-item"
             :class="{ active: activeTab === 'totp' }"
             @click="activeTab = 'totp'"
@@ -86,14 +89,14 @@
 
       <div class="profile-content">
         <div
-          v-if="activeTab === 'password'"
+          v-if="!IS_DESKTOP && activeTab === 'password'"
           class="tab-panel"
         >
           <ProfilePasswordPanel />
         </div>
 
         <div
-          v-else-if="activeTab === 'security'"
+          v-else-if="!IS_DESKTOP && activeTab === 'security'"
           class="tab-panel"
         >
           <ProfileSecurityPanel />
@@ -107,7 +110,7 @@
         </div>
 
         <div
-          v-else-if="activeTab === 'totp'"
+          v-else-if="!IS_DESKTOP && activeTab === 'totp'"
           class="tab-panel"
         >
           <ProfileTotpPanel />
@@ -151,7 +154,7 @@ import ProfileTotpPanel from '@/components/profile/ProfileTotpPanel.vue'
 import { UserFilled, Key, QuestionFilled, TrendCharts, FolderOpened, Refresh, Connection } from '@element-plus/icons-vue'
 import '@/styles/profile-panels.css'
 
-const activeTab = ref('password')
+const activeTab = ref(IS_DESKTOP ? 'account' : 'password')
 </script>
 
 <style scoped>

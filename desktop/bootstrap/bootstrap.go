@@ -505,7 +505,8 @@ func carryOverOutbox(oldDB, newDB *sql.DB) (carried, conflicts, dropped int, err
 	var ops []outboxOp
 	{
 		rows, qerr := oldDB.Query(`SELECT op_id, entity_type, entity_sync_id, operation, base_version, payload, status
-			FROM sync_outbox WHERE status IN ('PENDING','FAILED','CONFLICT')`)
+			FROM sync_outbox WHERE status IN ('PENDING','FAILED','CONFLICT')
+			ORDER BY CASE WHEN entity_type = 'FOLDER' THEN 0 ELSE 1 END, rowid ASC`)
 		if qerr != nil {
 			if strings.Contains(qerr.Error(), "no such table") { // 旧代早于 outbox 基建（理论不可达）
 				return 0, 0, 0, nil
@@ -594,7 +595,7 @@ func carryEntityRow(oldDB, newDB *sql.DB, typ, sid string) error {
 			encrypted_content,created_at,updated_at,deleted_at,version,folder_id,sync_id,trash_upload_bytes`
 	case syncspec.EntityTypeFolder:
 		table = "note_folders"
-		cols = `user_id,name,sort_order,created_at,sync_id,version`
+		cols = `user_id,name,sort_order,created_at,sync_id,version,is_encrypted,encrypt_password_hash,encrypted_at`
 	default:
 		return nil
 	}
@@ -640,11 +641,22 @@ func carryEntityRow(oldDB, newDB *sql.DB, typ, sid string) error {
 			}
 			return err
 		}
+		// Wave 3 (W3-D5)：按 folder_sync_id 重映射新代库 folder_id（旧库自增主键与新库不保证一致）。
+		var mappedFolder sql.NullInt64
+		if folder.Valid {
+			var fsync string
+			if err := oldDB.QueryRow(`SELECT COALESCE(sync_id, '') FROM note_folders WHERE id = ?`, folder.Int64).Scan(&fsync); err == nil && fsync != "" {
+				var newFID int64
+				if err := newDB.QueryRow(`SELECT id FROM note_folders WHERE sync_id = ? LIMIT 1`, fsync).Scan(&newFID); err == nil {
+					mappedFolder = sql.NullInt64{Int64: newFID, Valid: true}
+				}
+			}
+		}
 		// 同步把可空值转回"可插入"的形态：NULL 原样传 nil（保留 NULL 语义），
 		// 非 NULL 取值。时间列若为 NULL 用零值 Time 会被驱动拒绝，故传 nil。
 		args = []any{nullInt(user), nullStr(title), nullStr(content), nullStr(ct), nullStr(tags),
 			nullInt(enc), nullStr(eph), nullStr(ec), nullTime(ca), nullTime(ua), nullTime(del),
-			nullInt(ver), nullInt(folder), nullStr(sync), nullInt(tub)}
+			nullInt(ver), nullInt(mappedFolder), nullStr(sync), nullInt(tub)}
 	case syncspec.EntityTypeFolder:
 		var user sql.NullInt64
 		var name sql.NullString
@@ -652,18 +664,58 @@ func carryEntityRow(oldDB, newDB *sql.DB, typ, sid string) error {
 		var ca sql.NullString
 		var sync sql.NullString
 		var ver sql.NullInt64
-		if err := row.Scan(&user, &name, &sort, &ca, &sync, &ver); err != nil {
+		var isEnc sql.NullInt64
+		var encHash sql.NullString
+		var encAt sql.NullString
+		if err := row.Scan(&user, &name, &sort, &ca, &sync, &ver, &isEnc, &encHash, &encAt); err != nil {
 			if errors.Is(err, sql.ErrNoRows) {
 				return nil
 			}
 			return err
 		}
-		args = []any{nullInt(user), nullStr(name), nullInt(sort), nullStr(ca), nullStr(sync), nullInt(ver)}
+		args = []any{nullInt(user), nullStr(name), nullInt(sort), nullStr(ca), nullStr(sync), nullInt(ver),
+			nullInt(isEnc), nullStr(encHash), nullStr(encAt)}
 	}
-	if res, err := newDB.Exec(ins, args...); err != nil {
+	res, err := newDB.Exec(ins, args...)
+	if err != nil {
 		return fmt.Errorf("carry row %s %s: %w", table, sid, err)
-	} else if ra, _ := res.RowsAffected(); ra != 1 {
+	}
+	if ra, _ := res.RowsAffected(); ra != 1 {
 		return fmt.Errorf("carry row %s %s: rows affected %d", table, sid, ra)
+	}
+	// Wave 3 (W3-D5)：NOTE 搬入后同步搬运其 note_tags 与 note_uploads 关联行。
+	if typ == syncspec.EntityTypeNote {
+		if newNoteID, lerr := res.LastInsertId(); lerr == nil && newNoteID > 0 {
+			var oldNoteID int64
+			if oldDB.QueryRow(`SELECT id FROM notes WHERE sync_id = ? AND user_id = 1 LIMIT 1`, sid).Scan(&oldNoteID) == nil && oldNoteID > 0 {
+				if trows, terr := oldDB.Query(`SELECT tag FROM note_tags WHERE note_id = ?`, oldNoteID); terr == nil {
+					var tagList []string
+					for trows.Next() {
+						var tg string
+						if trows.Scan(&tg) == nil && tg != "" {
+							tagList = append(tagList, tg)
+						}
+					}
+					trows.Close()
+					for _, tg := range tagList {
+						_, _ = newDB.Exec(`INSERT OR IGNORE INTO note_tags (note_id, tag) VALUES (?, ?)`, newNoteID, tg)
+					}
+				}
+				if urows, uerr := oldDB.Query(`SELECT filename FROM note_uploads WHERE note_id = ?`, oldNoteID); uerr == nil {
+					var fileList []string
+					for urows.Next() {
+						var fn string
+						if urows.Scan(&fn) == nil && fn != "" {
+							fileList = append(fileList, fn)
+						}
+					}
+					urows.Close()
+					for _, fn := range fileList {
+						_, _ = newDB.Exec(`INSERT OR IGNORE INTO note_uploads (note_id, filename) VALUES (?, ?)`, newNoteID, fn)
+					}
+				}
+			}
+		}
 	}
 	return nil
 }
