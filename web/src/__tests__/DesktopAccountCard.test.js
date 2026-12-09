@@ -17,6 +17,10 @@ vi.mock('@/api/local/desktopApi', () => ({
   // v21.158 · X5：换代窗口只读轮询
   syncPaused: vi.fn().mockResolvedValue(false),
   exportDiagnostics: vi.fn().mockResolvedValue(''),
+  fetchRuntimeStatus: vi.fn().mockResolvedValue(null),
+  resetRenderSafeMode: vi.fn().mockResolvedValue(),
+  checkForUpdates: vi.fn().mockResolvedValue(null),
+  openReleasePage: vi.fn().mockResolvedValue(),
   formatAuthError: vi.fn((e) => String((e && e.message) || e || '操作失败')),
   validateLoginInput: vi.fn(() => null),
   hardReloadHome: vi.fn(),

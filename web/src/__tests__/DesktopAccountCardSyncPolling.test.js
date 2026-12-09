@@ -45,6 +45,10 @@ vi.mock('@/api/local/desktopApi', () => ({
   bootstrapNow: vi.fn(),
   forceFullResync: vi.fn(),
   exportDiagnostics: vi.fn().mockResolvedValue(''),
+  fetchRuntimeStatus: vi.fn().mockResolvedValue(null),
+  resetRenderSafeMode: vi.fn().mockResolvedValue(),
+  checkForUpdates: vi.fn().mockResolvedValue(null),
+  openReleasePage: vi.fn().mockResolvedValue(),
   formatAuthError: vi.fn((e) => String((e && e.message) || e || '操作失败')),
   validateLoginInput: vi.fn(() => null),
   hardReloadHome: vi.fn()

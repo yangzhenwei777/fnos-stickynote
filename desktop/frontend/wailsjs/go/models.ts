@@ -119,6 +119,32 @@ export namespace main {
 		    return a;
 		}
 	}
+	export class UpdateCheckResult {
+	    current_version: string;
+	    latest_version: string;
+	    has_update: boolean;
+	    release_name?: string;
+	    published_at?: string;
+	    release_url: string;
+	    summary?: string;
+	    checked_at: string;
+	
+	    static createFrom(source: any = {}) {
+	        return new UpdateCheckResult(source);
+	    }
+	
+	    constructor(source: any = {}) {
+	        if ('string' === typeof source) source = JSON.parse(source);
+	        this.current_version = source["current_version"];
+	        this.latest_version = source["latest_version"];
+	        this.has_update = source["has_update"];
+	        this.release_name = source["release_name"];
+	        this.published_at = source["published_at"];
+	        this.release_url = source["release_url"];
+	        this.summary = source["summary"];
+	        this.checked_at = source["checked_at"];
+	    }
+	}
 	export class UploadResult {
 	    filename: string;
 	    url: string;

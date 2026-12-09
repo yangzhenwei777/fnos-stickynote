@@ -5,6 +5,8 @@ param([Parameter(Mandatory = $true)][string]$Exe)
 $ErrorActionPreference = 'Stop'
 if (-not (Test-Path $Exe)) { Write-Error "exe 不存在: $Exe"; exit 2 }
 
+$oldNoDialog = $env:STICKYNOTE_NO_DIALOG
+$env:STICKYNOTE_NO_DIALOG = '1'
 $p = Start-Process $Exe -PassThru
 Start-Sleep -Seconds 8
 try {
@@ -22,6 +24,7 @@ try {
     Write-Host "红线 29 OK：进程树（主 1 + 子 $($kids.Count)）零 TCP 监听"
 }
 finally {
+    if ($null -eq $oldNoDialog) { Remove-Item Env:\STICKYNOTE_NO_DIALOG -ErrorAction SilentlyContinue } else { $env:STICKYNOTE_NO_DIALOG = $oldNoDialog }
     Stop-Process -Id $p.Id -Force -ErrorAction SilentlyContinue
     Get-CimInstance Win32_Process -Filter "ParentProcessId=$($p.Id)" -ErrorAction SilentlyContinue |
         ForEach-Object { Stop-Process -Id $_.ProcessId -Force -ErrorAction SilentlyContinue }

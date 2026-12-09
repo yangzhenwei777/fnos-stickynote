@@ -35,6 +35,10 @@ func ExitRequest()  { inflightCount.Add(-1) }
 // TryEnterRequest 原子尝试进入非恢复期（Wave 2 W2-B5）：先递增在途计数再复查 restoring 标志，
 // 闭合「先判 IsRestoring 再 EnterRequest」的 TOCTOU 窗口。返回 false 时未占计数，调用方不得调 ExitRequest。
 func TryEnterRequest() bool {
+	// 快路径：已进入恢复期时直接拒入，避免高并发轮询持续抖动 inflightCount 饿死 WaitInflight。
+	if restoring.Load() {
+		return false
+	}
 	inflightCount.Add(1)
 	if restoring.Load() {
 		inflightCount.Add(-1)

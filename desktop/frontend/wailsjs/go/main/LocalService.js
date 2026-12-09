@@ -26,6 +26,10 @@ export function BootstrapStatus() {
   return window['go']['main']['LocalService']['BootstrapStatus']();
 }
 
+export function CheckForUpdates() {
+  return window['go']['main']['LocalService']['CheckForUpdates']();
+}
+
 export function ConflictList(arg1, arg2, arg3) {
   return window['go']['main']['LocalService']['ConflictList'](arg1, arg2, arg3);
 }
@@ -142,6 +146,10 @@ export function Logout() {
   return window['go']['main']['LocalService']['Logout']();
 }
 
+export function MarkUIMounted() {
+  return window['go']['main']['LocalService']['MarkUIMounted']();
+}
+
 export function MoveFolder(arg1, arg2) {
   return window['go']['main']['LocalService']['MoveFolder'](arg1, arg2);
 }
@@ -152,6 +160,10 @@ export function MoveNote(arg1, arg2) {
 
 export function NotifyResume() {
   return window['go']['main']['LocalService']['NotifyResume']();
+}
+
+export function OpenReleasePage(arg1) {
+  return window['go']['main']['LocalService']['OpenReleasePage'](arg1);
 }
 
 export function OutboxList(arg1, arg2, arg3) {
@@ -192,6 +204,10 @@ export function RepairAttachments() {
 
 export function ReportJSError(arg1) {
   return window['go']['main']['LocalService']['ReportJSError'](arg1);
+}
+
+export function ResetRenderSafeMode() {
+  return window['go']['main']['LocalService']['ResetRenderSafeMode']();
 }
 
 export function RestoreNote(arg1) {

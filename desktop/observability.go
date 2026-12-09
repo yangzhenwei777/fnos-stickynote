@@ -135,17 +135,21 @@ func pruneOldLogs(logDir string, keep int) {
 
 // ---------- O3 runtime 状态标记 ----------
 
-// RuntimeStatus 记录钉版 runtime 的发现/解压结果，供 UI 与诊断包使用。
+// RuntimeStatus 记录 WebView2 runtime 的发现/解压与渲染安全模式状态，供 UI 与诊断包使用。
 type RuntimeStatus struct {
-	Pinned    bool   `json:"pinned"`    // 是否使用钉版 Fixed Version
-	Source    string `json:"source"`    // pinned | system
-	Dir       string `json:"dir"`       // 钉版目录（system 时为空）
-	Version   string `json:"version"`   // 钉版版本（读 manifest 文件名）
-	Extracted bool   `json:"extracted"` // 本次是否发生了首启解压
-	Elapsed   string `json:"elapsed"`   // 解压耗时
-	Error     string `json:"error"`     // 解压失败原因（降级时非空）
-	Degraded  bool   `json:"degraded"`  // 已回退系统 Evergreen —— 必须让用户知道
-	At        string `json:"at"`
+	Pinned        bool   `json:"pinned"`                   // 是否使用外挂/钉版 Fixed Version
+	Source        string `json:"source"`                   // pinned | system
+	Dir           string `json:"dir"`                      // 钉版目录（system 时为空）
+	Version       string `json:"version"`                  // 当前启用内核版本（钉版 manifest 或系统探测版本）
+	SystemVersion string `json:"system_version,omitempty"` // 本机系统 Evergreen 注册表探测版本
+	SafeMode      string `json:"safe_mode,omitempty"`      // normal | safe_gpu | safe_full
+	SafeModeAuto  bool   `json:"safe_mode_auto,omitempty"` // 是否由启动崩溃哨兵自动降级触发
+	CrashCount    int    `json:"crash_count,omitempty"`    // 触发本次降级前的连续启动失败次数
+	Extracted     bool   `json:"extracted"`                // 本次是否发生了外挂包首启解压
+	Elapsed       string `json:"elapsed"`                  // 解压耗时
+	Error         string `json:"error"`                    // 外挂包解压失败原因（降级时非空）
+	Degraded      bool   `json:"degraded"`                 // 仅外挂兼容包损坏/解压失败回退系统内核时为 true
+	At            string `json:"at"`
 }
 
 const runtimeStatusFile = "runtime-status.json"
@@ -226,6 +230,7 @@ func (l *LocalService) ExportDiagnostics() (string, error) {
 	}
 	// 2) 档案指针/清单（不含笔记正文，避免隐私外泄）
 	_ = addFile("profile/runtime/"+runtimeStatusFile, filepath.Join(dir, runtimeStatusFile))
+	_ = addFile("profile/runtime/"+startupGuardFile, filepath.Join(dir, startupGuardFile))
 	_ = addFile("profile/runtime/active_generation", filepath.Join(dir, "runtime", "active_generation"))
 	_ = addFile("profile/runtime/recovery.state", filepath.Join(dir, "runtime", "recovery.state"))
 	if gens, gerr := os.ReadDir(filepath.Join(dir, "generations")); gerr == nil {
@@ -242,6 +247,12 @@ func (l *LocalService) ExportDiagnostics() (string, error) {
 	fmt.Fprintf(&sb, "exported_at=%s\n", time.Now().Format(time.RFC3339))
 	fmt.Fprintf(&sb, "runtime.pinned=%v source=%s version=%s extracted=%v degraded=%v error=%s\n",
 		st.Pinned, st.Source, st.Version, st.Extracted, st.Degraded, st.Error)
+	safeMode := st.SafeMode
+	if safeMode == "" {
+		safeMode = renderModeNormal
+	}
+	fmt.Fprintf(&sb, "runtime.safe_mode=%s auto=%v crash_count=%d system_webview2=%s\n",
+		safeMode, st.SafeModeAuto, st.CrashCount, st.SystemVersion)
 	if wv := readWebView2LastVersion(dir); wv != "" {
 		fmt.Fprintf(&sb, "webview2.last_version=%s\n", wv)
 	} else {
@@ -387,16 +398,30 @@ func readWebView2LastVersion(profileDir string) string {
 	return strings.TrimSpace(string(b))
 }
 
-// RuntimeStatus 暴露给前端：钉版 runtime 是否可用、是否已降级（O3 横幅数据源）。
+// RuntimeStatus 暴露给前端：WebView2 运行时来源、实际版本、外挂包异常与渲染安全模式状态。
 func (l *LocalService) RuntimeStatus() map[string]any {
 	st, ok := readRuntimeStatus(l.dir)
+	guard := readStartupGuardState(l.dir)
+	safeMode := st.SafeMode
+	if safeMode == "" {
+		safeMode = renderModeNormal
+	}
+	wv := readWebView2LastVersion(l.dir)
+	if wv == "" && !st.Pinned {
+		wv = st.SystemVersion
+	}
 	return map[string]any{
-		"known":    ok,
-		"pinned":   st.Pinned,
-		"source":   st.Source,
-		"version":  st.Version,
-		"degraded": st.Degraded,
-		"error":    st.Error,
-		"webview2": readWebView2LastVersion(l.dir),
+		"known":          ok,
+		"pinned":         st.Pinned,
+		"source":         st.Source,
+		"version":        st.Version,
+		"system_version": st.SystemVersion,
+		"safe_mode":      safeMode,
+		"safe_mode_auto": st.SafeModeAuto,
+		"preferred_mode": guard.PreferredMode,
+		"crash_count":    st.CrashCount,
+		"degraded":       st.Degraded,
+		"error":          st.Error,
+		"webview2":       wv,
 	}
 }

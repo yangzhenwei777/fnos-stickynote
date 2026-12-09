@@ -16,7 +16,7 @@
 
 [功能一览](#功能一览) · [界面](#界面一览) · [快速开始](#快速开始) · [安全与隐私](#安全与隐私) · [技术架构](#技术架构) · [常见问题](#常见问题)
 
-<img src="docs/images/pc-main.jpg" alt="Sticky note 2.6.8 亮色阅读主界面" width="100%">
+<img src="docs/images/pc-main.jpg" alt="Sticky note 亮色阅读主界面" width="100%">
 
 </div>
 
@@ -30,7 +30,7 @@
 - **部署足够简单**：飞牛应用中心安装 fpk，或用 Docker、单个二进制启动。没有 Redis、没有消息队列、没有外部数据库。
 - **长期运行取向**：Go + 纯 Go SQLite，`CGO_ENABLED=0`，常驻资源占用低，适合 NAS 7×24 小时运行。
 
-> 项目已持续迭代至 **2.6.8 基线**，最新版本见 [Releases](https://github.com/yangzhenwei777/fnos-stickynote/releases)；发布前会完成 fnOS 真机、桌面绿色版与多端回归验证。
+> 项目已持续迭代至 **2.6.9**（现行基线沿用上一版本 2.6.8），最新版本见 [Releases](https://github.com/yangzhenwei777/fnos-stickynote/releases)；发布前会完成 fnOS 真机、桌面绿色版与多端回归验证。
 
 ## 功能一览
 
@@ -47,7 +47,7 @@
 | **管理** | 用户禁用/删除/重置密码、注册开关（首管后默认关闭）、笔记数/存储/单篇大小配额、操作日志 |
 | **多端** | 浏览器、PWA、移动端响应式、飞牛 App / FN Connect、Windows 桌面离线客户端 |
 | **互通** | Markdown / HTML / TXT 导入、单篇 Markdown 导出（图片 base64 内嵌）、批量 ZIP 导出、长图 PNG 分窗导出 |
-| **体验** | 暗色模式自适应、PC 滚动条 3 秒自动隐藏、移动端独立布局、桌面绿色版、钉版 WebView2 156 随包 |
+| **体验** | 暗色模式自适应、PC 滚动条 3 秒自动隐藏、移动端独立布局、~7.7 MB 桌面轻量绿色版（系统 WebView2 + 崩溃自愈 + 可选外挂内核） |
 
 ## 亮点功能
 
@@ -105,7 +105,7 @@
 
 - **浏览器 / PWA**：桌面与移动端响应式布局；可添加到桌面或主屏，独立窗口运行；支持暗色模式自适应。
 - **飞牛 fnOS**：应用中心安装 fpk；支持飞牛 App、FN Connect 与浏览器统一入口；服务端同时监听 TCP 与 unix socket（`app.sock`），具备两阶段孤儿清扫与升级自愈能力。
-- **Windows 桌面客户端**：Wails 构建的绿色版，解压即用；本地 SQLite 本地优先读写，业务写与 Outbox 同事务提交，联网后增量同步与分代换库；冲突中心提供「以本机为准重投 / 接受远端覆盖 / 放弃本机这笔 / 以本机内容重建到服务器」四种处置；登录凭据经 Windows DPAPI 加密并与设备绑定；支持便携备份 `.snbak`；随包附带钉版 WebView2 156.0.4314.50，支持首启自解压与覆盖升级自愈。
+- **Windows 桌面客户端**：Wails 构建的 ~7.7 MB 轻量绿色版，解压即用；本地 SQLite 本地优先读写，业务写与 Outbox 同事务提交，联网后增量同步与分代换库；冲突中心提供「以本机为准重投 / 接受远端覆盖 / 放弃本机这笔 / 以本机内容重建到服务器」四种处置；登录凭据经 Windows DPAPI 加密并与设备绑定；支持便携备份 `.snbak`、手动检查更新与两步验证设备信息展示；默认复用系统 WebView2 并内置启动崩溃哨兵自动阶梯降级安全渲染，另提供可选外挂 WebView2 156.0.4314.50 兼容包自动接管。
 - **Docker**：`davyang/sticky-note` 提供 `linux/amd64` 与 `linux/arm64` 镜像，适合群晖、威联通、Unraid 等 NAS 或普通 Linux 主机。
 
 ## 界面一览
@@ -126,7 +126,7 @@
 |---|---|---|
 | ![移动端列表](docs/images/m-list.jpg) | ![移动端阅读](docs/images/m-note.jpg) | ![移动端暗色](docs/images/m-dark.jpg) |
 
-> 以上截图基于 **2.6.8** 实机运行界面采集。
+> 以上截图基于历史版本（**2.6.8**）实机运行界面采集。
 
 ## 快速开始
 
@@ -146,14 +146,14 @@ docker run -d --name sticky-note \
   -v sticky-note-data:/app/data \
   -e TZ=Asia/Shanghai \
   --restart unless-stopped \
-  davyang/sticky-note:2.6.8
+  davyang/sticky-note:2.6.9
 ```
 
 仓库内也提供 `docker-compose.yaml`，可通过 `STICKY_NOTE_VERSION` 指定版本。
 
 注意事项：
 
-- 生产环境建议指定明确版本 tag（如 `2.6.8`，见 [Releases](https://github.com/yangzhenwei777/fnos-stickynote/releases)），快速体验可使用 `latest`；
+- 生产环境建议指定明确版本 tag（如 `2.6.9`，见 [Releases](https://github.com/yangzhenwei777/fnos-stickynote/releases)），快速体验可使用 `latest`；
 - 数据全部在 `/app/data`（SQLite、附件、`.jwt_secret`），备份该目录即可；
 - 容器内使用纯 TCP 直连模式，fnOS unix socket 网关模式仅适用于 fpk 部署；
 - 升级时执行 `docker compose pull && docker compose up -d`，数据卷兼容。
@@ -164,7 +164,7 @@ docker run -d --name sticky-note \
 
 ```bash
 make build          # 构建当前平台单二进制到 release/<version>/sticky-note
-./release/2.6.8/sticky-note
+./release/2.6.9/sticky-note
 # 访问 http://localhost:13389（首个注册用户自动成为管理员）
 ```
 
@@ -181,7 +181,7 @@ make build-fpk      # fnOS fpk 包
 
 1. 从 [Releases](https://github.com/yangzhenwei777/fnos-stickynote/releases) 下载 `sticky-note-desktop-<版本>-windows-amd64.zip` 与对应 `SHA256SUMS`。
 2. 解压到任意目录，运行 `sticky-note-desktop.exe`（无需安装器，不写注册表）。
-3. 绿色版通过 `portable.mode` 将数据默认保存在 exe 同目录的 `sticky-note-data/`；首次启动会自动解压随包的钉版 WebView2 运行时。
+3. 绿色版通过 `portable.mode` 将数据默认保存在 exe 同目录的 `sticky-note-data/`；默认复用系统 WebView2 运行时、解压秒开；如遇极端兼容环境，可从 Release 按需下载独立兼容包 `webview2-runtime-156.0.4314.50.tar.xz` 放于 exe 同目录自动接管。
 4. 登录页可连接远端 NAS，也可进入离线工作区使用本地 SQLite；联网后自动增量同步。
 
 ### 环境变量
@@ -209,7 +209,7 @@ make build-fpk      # fnOS fpk 包
 | 暴力破解 | IP / 用户名 / 账号三层限流，内存 + SQLite 持久化 |
 | 附件 | 魔数校验；UUID 重命名；生命周期状态机；删除宽限恢复 |
 | 备份 | `.snbak` 全程加密；逐文件哈希；恢复前完整性自检；凭据加密存储 |
-| 依赖 | 构建与 CI 钉版；govulncheck / npm audit 基线差分（2.6.8 live `npm audit` 0 漏洞）；SBOM 交付 |
+| 依赖 | 构建与 CI 钉版；govulncheck / npm audit 基线差分（2.6.9 live `npm audit` 0 漏洞，Go 双端基线清零陈旧项）；SBOM 交付 |
 
 项目已完成 4 轮第三方独立安全审计闭环，并对历史审计项建立了漏洞基线台账。安全设计遵循 Fail-Closed：非法状态、损坏备份、不可信附件一律拒绝，而不是放行。
 
@@ -229,7 +229,7 @@ flowchart LR
 |---|---|
 | 后端 | Go 1.26.11、Gin 1.10.1、SQLite（modernc.org/sqlite，纯 Go，无 CGO）、单二进制 |
 | 前端 | Vue 3.5、Vite 8.3.4（rolldown）、Element Plus 2.8、Tiptap 3.31、Pinia |
-| 桌面 | Wails v2.16.0、本地 SQLite、钉版 WebView2 156.0.4314.50 随包 |
+| 桌面 | Wails v2.16.0、本地 SQLite、系统 WebView2 + 启动崩溃哨兵（可选外挂 WebView2 156.0.4314.50 兼容包） |
 | 打包 | fnpack 1.2.3、Docker 多架构（amd64 / arm64） |
 | 测试 | Go test（含 `-race`）、Vitest、Playwright E2E、冒烟 / 迁移 / 边界脚本、VM 真机回归 |
 
@@ -248,16 +248,16 @@ flowchart LR
 
 ## 质量保障
 
-2.6.8 基线交付实测（2026-12-01）：
+2.6.9 交付实测（2026-12-09；现行基线沿用上一版本 2.6.8）：
 
 | 门禁 | 结果 |
 |---|---|
 | Go 单测 | 服务端 `19 / 19` 包 + 桌面 `7 / 7` 包全绿（CI 含全量 `-race` 与覆盖率门禁）；`gofmt / vet 0` |
-| 前端单元测试 | Vitest `533 / 533`（63 个文件）；`ESLint 0 · Stylelint 0` |
+| 前端单元测试 | Vitest `543 / 543`（65 个文件）；`ESLint 0 · Stylelint 0` |
 | 全栈集成三套件 | 冒烟 `460 / 460`、迁移 `25 / 25`、边界 `28 / 28` |
-| 真机验收 | fnOS 测试机保留数据重装、统一网关 `app.sock` 与 TCP `:13389` 双通道、停用/启用与孤儿清扫自愈实测通过 |
-| 桌面发布门禁 | 绿色版 `exe -version=2.6.8`、钉版 WebView2 156.0.4314.50、品牌图标与零 TCP 监听断言全绿 |
-| 依赖与安全 | Go 74 个模块 / npm 直接依赖 44 项；live `npm audit` 0 漏洞 |
+| 真机验收 | fnOS 测试机保留数据重装、统一网关 `app.sock` 与 TCP `:13389` 双通道、桌面轻量绿色版实机自愈与核心功能通过 |
+| 桌面发布门禁 | 轻量绿色版 ~7.7 MB（`exe -version=2.6.9`）、系统 WebView2 + 崩溃哨兵 + 可选外挂 156 内核、品牌图标与零 TCP 监听断言全绿 |
+| 依赖与安全 | Go 74 个模块 / npm 直接依赖 44 项；live `npm audit` 0 漏洞，Go 双端 `govulncheck` 基线全量复查清零陈旧项 |
 
 持续集成还会执行：`go test -race`、11 包覆盖率门禁、ESLint & Stylelint 零告警、`govulncheck` / `npm audit` 基线差分、Playwright E2E、`check_secrets` 凭据扫描、VERSION 与 fpk manifest 一致性校验、fpk 结构与版本字面量校验。
 
@@ -327,7 +327,7 @@ flowchart LR
 <details>
 <summary><b>桌面客户端支持哪些系统？</b></summary>
 
-当前提供 Windows 10/11 amd64 绿色版，随包分发钉版 WebView2 运行时，解压即用。macOS / Linux 桌面形态尚未提供，可使用浏览器或 PWA。
+当前提供 Windows 10/11 amd64 轻量绿色版（~7.7 MB），默认使用系统 WebView2 运行时并内置启动崩溃自愈安全渲染模式，解压即用；如遇极端兼容环境，也可从 Release 按需下载独立裁剪版兼容 WebView2 156 外挂包放到程序同目录自动接管。macOS / Linux 桌面形态尚未提供，可使用浏览器或 PWA。
 </details>
 
 ## 文档

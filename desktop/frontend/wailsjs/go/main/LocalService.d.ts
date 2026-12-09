@@ -17,6 +17,8 @@ export function BootstrapNow():Promise<Record<string, any>>;
 
 export function BootstrapStatus():Promise<bootstrap.PhaseState>;
 
+export function CheckForUpdates():Promise<main.UpdateCheckResult>;
+
 export function ConflictList(arg1:boolean,arg2:number,arg3:number):Promise<main.ConflictPage>;
 
 export function ConflictResolve(arg1:number,arg2:string,arg3:boolean):Promise<synclocal.ResolveResult>;
@@ -75,11 +77,15 @@ export function LocalLogin():Promise<Record<string, any>>;
 
 export function Logout():Promise<void>;
 
+export function MarkUIMounted():Promise<Record<string, any>>;
+
 export function MoveFolder(arg1:number,arg2:string):Promise<void>;
 
 export function MoveNote(arg1:number,arg2:any):Promise<number>;
 
 export function NotifyResume():Promise<Record<string, any>>;
+
+export function OpenReleasePage(arg1:string):Promise<void>;
 
 export function OutboxList(arg1:string,arg2:number,arg3:number):Promise<main.OutboxPage>;
 
@@ -100,6 +106,8 @@ export function RenameFolder(arg1:number,arg2:string):Promise<void>;
 export function RepairAttachments():Promise<number>;
 
 export function ReportJSError(arg1:string):Promise<void>;
+
+export function ResetRenderSafeMode():Promise<void>;
 
 export function RestoreNote(arg1:number):Promise<Record<string, any>>;
 

@@ -40,9 +40,15 @@ powershell -NoProfile -ExecutionPolicy Bypass -File desktop/scripts/build-deskto
 
 发布产物位于 `desktop/build/release/`，包含绿色版 zip 与 SHA256SUMS。
 
-## WebView2 运行时
+## WebView2 运行时（方案 A）
 
-绿色版需要固定版本的 WebView2 运行时。CI 会自动下载并缓存；本地可通过 `desktop/scripts/fetch-webview2-runtime.ps1` 获取，默认放在 `desktop/build/webview2-runtime/`，该目录不入库。
+默认轻量绿色版（~7.7 MB）复用系统内置 WebView2 Evergreen，并内置启动崩溃哨兵自动降级安全渲染模式，不再要求随包捆绑 ~252 MB 固定内核。
+
+如需构建可选的独立裁剪兼容内核包（`webview2-runtime-156.0.4314.50.tar.xz`，~183.6 MB）供极端环境外挂，可先通过 `desktop/scripts/fetch-webview2-runtime.ps1` 获取固定内核（放 `desktop/build/webview2-runtime/`，不入库），再执行：
+
+```powershell
+powershell -NoProfile -ExecutionPolicy Bypass -File desktop/scripts/build-desktop.ps1 -PackRuntimeOnly
+```
 
 ## 数据目录
 

@@ -163,7 +163,31 @@ for FPK in "$@"; do
         fail "二进制不是 Linux ${EXPECT_ARCH}（platform=${PLAT}）：${FINFO}"
       fi
     else
-      fail "缺少 file 命令，无法断言二进制 ELF 架构（Git Bash/CI 均自带；如确需跳过请说明环境）"
+      BIN_W=$(cygpath -w "$BIN" 2>/dev/null || echo "$BIN")
+      ELF_OUT=$("$PY" - "$BIN_W" "$EXPECT_ARCH" <<'PYEOF'
+import struct, sys
+p, expect = sys.argv[1], sys.argv[2]
+with open(p, "rb") as f:
+    hdr = f.read(20)
+if len(hdr) < 20 or hdr[:4] != b"\x7fELF":
+    print("非 ELF 二进制文件")
+    sys.exit(1)
+ei_class, ei_data = hdr[4], hdr[5]
+endian = "<" if ei_data == 1 else ">"
+e_machine = struct.unpack(endian + "H", hdr[18:20])[0]
+arch_map = {(2, 0x3E): "x86-64", (2, 0xB7): "aarch64"}
+got = arch_map.get((ei_class, e_machine), f"class={ei_class} machine=0x{e_machine:x}")
+if got != expect:
+    print(f"got {got}")
+    sys.exit(1)
+print(got)
+PYEOF
+      )
+      if [ $? -eq 0 ]; then
+        ok "二进制 ELF 架构 = ${ELF_OUT}（ELF 头校验）"
+      else
+        fail "二进制不是 Linux ${EXPECT_ARCH}（platform=${PLAT}）：${ELF_OUT}"
+      fi
     fi
   fi
 

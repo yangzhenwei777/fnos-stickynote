@@ -543,6 +543,13 @@ func (l *LocalService) RemoteLoginTOTP(baseURL, username, totpToken, code string
 	if err != nil {
 		return nil, err
 	}
+	// O8 体验优化：记录本机最近一次两步验证时间与设备名（零凭据，仅用于卡片展示，不翻案每次重登输码决策）。
+	writeAuthMeta(l.dir, authMeta{
+		LastTOTPVerifiedAt: time.Now().Format(time.RFC3339),
+		LastTOTPUsername:   username,
+		LastTOTPServerURL:  strings.TrimRight(baseURL, "/"),
+		LastTOTPDeviceName: currentDeviceName(),
+	})
 	out, ferr := l.finishRemoteLogin(username, sess)
 	if ferr != nil {
 		return out, ferr
@@ -655,6 +662,13 @@ func (l *LocalService) AuthStatus() (map[string]any, error) {
 	st["session_restored"] = l.sessionRestored
 	st["pin_enrolled"] = localauth.PINEnrolled(database.DB)
 	st["revalidate_due"] = shouldRevalidate(revalAtOf(), time.Now())
+	st["device_name"] = currentDeviceName()
+	if meta, ok := readAuthMeta(l.dir); ok {
+		st["last_totp_verified_at"] = meta.LastTOTPVerifiedAt
+		st["last_totp_device_name"] = meta.LastTOTPDeviceName
+		st["last_totp_username"] = meta.LastTOTPUsername
+		st["last_totp_server_url"] = meta.LastTOTPServerURL
+	}
 	p, err := localauth.Load(database.DB)
 	switch {
 	case errors.Is(err, localauth.ErrNoProfile):

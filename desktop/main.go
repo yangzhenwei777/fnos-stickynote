@@ -25,6 +25,7 @@ import (
 	"os/exec"
 	"path"
 	"path/filepath"
+	"sort"
 	"strings"
 	"time"
 
@@ -502,25 +503,52 @@ func main() {
 		}
 	}()
 
-	// v21.194 方案 A（包体积瘦身，用户拍板）：钉版 runtime 以 webview2-runtime.tar.xz
-	// 随包分发（裁剪 Locales 至 zh-CN/en-US + 去 WidevineCdm + xz 高压缩，构建脚本产出），
-	// 首次启动解压到 exe 同目录。必须在 wails.Run 之前完成（WebviewBrowserPath 配置期读取）。
-	// v21.196 O4：解压约 7s/424MB，此前**完全静默**（用户以为程序没反应）→ 起窗前给原生提示；
-	// O3：解压失败会静默降级系统 Evergreen（153.0.4234.48 是已证崩溃版）→ 落状态标记 + 弹窗告警。
+	// 方案 A（轻量化绿色版）：默认直接使用系统 WebView2 Evergreen（免随包携带 250MB 内核），
+	// 同时保留同目录外挂兼容包能力（webview2-runtime\ 或 webview2-runtime*.tar.xz 存在时自动启用）。
 	if runtimeFirstRunPending(dir) {
 		notifyNative(mbIconInformation, "Sticky note 首次启动",
-			"首次启动需要解压内置运行组件（约 7 秒 / 424 MB），用于摆脱系统浏览器内核的兼容问题。\n"+
+			"检测到程序目录存在独立兼容运行组件包（WebView2），首次启动需要解压（约 10 秒）。\n"+
 				"点击「确定」继续，解压完成后自动进入主界面。")
 	}
 	st := ensureRuntimeExtracted(dir)
+	sysVer := detectSystemWebView2Fn()
+	if st.SystemVersion == "" {
+		st.SystemVersion = sysVer
+	}
+	renderDec := beginStartupGuard(dir, os.Args, time.Now())
+	st.SafeMode = renderDec.Mode
+	st.SafeModeAuto = renderDec.AutoEscalated
+	st.CrashCount = renderDec.ConsecutiveFailures
 	writeRuntimeStatus(dir, st)
+
+	if renderDec.Mode != renderModeNormal {
+		log.Printf("[webview2] startup render mode=%s (auto=%v flag=%v failures=%d disable_gpu=%v disable_rci=%v)",
+			renderDec.Mode, renderDec.AutoEscalated, renderDec.ForcedByFlag, renderDec.ConsecutiveFailures,
+			renderDec.DisableGPU, renderDec.DisableCodeIntegrity)
+	}
 	if st.Degraded {
-		log.Printf("[webview2] degraded to system Evergreen: %s", st.Error)
-		notifyNative(mbIconWarning, "Sticky note 运行组件告警",
-			"内置运行组件（WebView2）不可用，已回退系统浏览器内核。\n"+
-				"系统内核版本可能存在渲染异常（表现为界面空白或崩溃）。\n"+
-				"建议：重新安装本应用，或删除程序目录下的 webview2-runtime 文件夹后重新启动以触发解压。\n"+
+		log.Printf("[webview2] external runtime pack failed, falling back to system Evergreen (%s): %s", sysVer, st.Error)
+		notifyNative(mbIconWarning, "Sticky note 兼容运行组件解压失败",
+			"程序目录中的独立兼容运行组件（WebView2）解压或校验失败，本次已回退到系统浏览器内核。\n"+
+				"建议：重新下载完整的 webview2-runtime-*.tar.xz 兼容包替换后重试，或直接删除该压缩包以使用系统内核。\n"+
 				"技术信息："+st.Error)
+	}
+	if !st.Pinned && sysVer == "" {
+		log.Printf("[webview2] no pinned runtime and system WebView2 not detected in registry/ProgramFiles")
+		notifyNative(mbIconWarning, "Sticky note 缺少 WebView2 运行环境",
+			"未在本机检测到 Microsoft Edge WebView2 运行时，界面可能无法打开。\n\n"+
+				"请任选以下一种方式解决：\n"+
+				"1. 安装微软官方 Microsoft Edge WebView2 Runtime（Evergreen）后重新打开；\n"+
+				"2. 从项目发布页下载独立「兼容内核包（webview2-runtime-*.tar.xz）」，放到本程序同目录后重新打开。")
+	}
+	if renderDec.ShowRecoveryGuidance {
+		log.Printf("[webview2] consecutive startup failures=%d, showing recovery guidance", renderDec.ConsecutiveFailures)
+		notifyNative(mbIconWarning, "Sticky note 已自动启用安全渲染模式",
+			"检测到程序连续多次在界面启动阶段异常退出，已自动关闭硬件加速并启用安全渲染模式。\n\n"+
+				"若界面仍空白或闪退，建议按顺序排查：\n"+
+				"1. 在 Windows「设置 → 应用」中找到 Microsoft Edge WebView2 Runtime 执行「修复」或更新；\n"+
+				"2. 从项目发布页下载独立「兼容内核包（webview2-runtime-*.tar.xz）」放到本程序同目录，重新打开即可自动切换内置兼容内核；\n"+
+				"3. 如需反馈排查，请附上日志："+filepath.Join(dir, "logs")+"\\app-*.log")
 	}
 
 	if err := wails.Run(&options.App{
@@ -528,12 +556,16 @@ func main() {
 		Width:  1200,
 		Height: 800,
 		Windows: func() *windows.Options {
+			browserPath := ""
+			if st.Pinned {
+				browserPath = st.Dir
+			}
 			o := &windows.Options{
-				// E1 钉版 WebView2 Fixed Version（2026-09-23 用户拍板）：exe 同目录
-				// webview2-runtime\ 含 msedgewebview2.exe 即启用（随安装器/便携包分发）；
-				// 缺省空串=系统 Evergreen。背景：Evergreen 升级到 153 后渲染进程
-				// kind 4/6 崩溃循环（用户机+本机双实证），钉版 133.0.3065.92 彻底摆脱升级影响。
-				WebviewBrowserPath: fixedWebview2Dir(dir),
+				// 方案 A：仅当用户主动外挂 webview2-runtime\ 或 webview2-runtime*.tar.xz 时启用钉版；
+				// 默认空串走系统 Evergreen，配合启动崩溃哨兵在异常时自动降级安全渲染模式。
+				WebviewBrowserPath:                  browserPath,
+				WebviewGpuIsDisabled:                renderDec.DisableGPU,
+				WebviewDisableRendererCodeIntegrity: renderDec.DisableCodeIntegrity,
 			}
 			// 便携模式：WebView2 用户数据同样落 exe 同目录（否则 %APPDATA% 残留
 			// EBWebView 会留下登录态/缓存，违背"删除即无残留"的绿色版语义）。
@@ -548,6 +580,8 @@ func main() {
 		},
 		OnStartup: ls.Startup,
 		OnShutdown: func(context.Context) {
+			// 正常关机清除启动哨兵 in_flight，避免用户刚打开即正常关闭被误判为崩溃。
+			markStartupCleanExit(dir)
 			// v21.203：关机收口必须走 gracefulShutdown（先取消 → 再停调度器），
 			// 详见 shutdown.go 顶部的定罪。旧写法只调 stopScheduler()，
 			// 放弃等待后调度/换代 goroutine 仍在跑，而 DB 与日志随后就被关掉
@@ -568,50 +602,96 @@ func main() {
 	}
 }
 
-// runtimeFirstRunPending：钉版 runtime 缺失且压缩包在位 → 即将发生首启解压（用于起窗前提示）。
-func runtimeFirstRunPending(profileDir string) bool {
-	if fixedWebview2Dir(profileDir) != "" {
-		return false
+// findRuntimeArchive 在指定目录查找可选的外挂兼容内核归档：
+// 优先精确匹配 webview2-runtime.tar.xz，其次匹配 webview2-runtime-*.tar.xz（按文件名降序取最新），
+// 让用户从 Release 直接下载 webview2-runtime-<ver>.tar.xz 放进 exe 同目录即可免改名生效。
+func findRuntimeArchive(dir string) string {
+	if dir == "" {
+		return ""
 	}
+	exact := filepath.Join(dir, "webview2-runtime.tar.xz")
+	if fi, err := os.Stat(exact); err == nil && !fi.IsDir() && fi.Size() > 0 {
+		return exact
+	}
+	ents, err := os.ReadDir(dir)
+	if err != nil {
+		return ""
+	}
+	var matches []string
+	for _, e := range ents {
+		if e.IsDir() {
+			continue
+		}
+		name := e.Name()
+		lower := strings.ToLower(name)
+		if strings.HasPrefix(lower, "webview2-runtime-") && strings.HasSuffix(lower, ".tar.xz") {
+			if fi, err := e.Info(); err == nil && fi.Size() > 0 {
+				matches = append(matches, name)
+			}
+		}
+	}
+	if len(matches) == 0 {
+		return ""
+	}
+	sort.Strings(matches)
+	return filepath.Join(dir, matches[len(matches)-1])
+}
+
+// runtimeFirstRunPending：尚未解压外挂目录、但同目录存在兼容内核归档 → 即将发生首启解压（用于起窗前提示）。
+func runtimeFirstRunPending(profileDir string) bool {
 	exe, err := os.Executable()
 	if err != nil {
 		return false
 	}
-	_, err = os.Stat(filepath.Join(filepath.Dir(exe), "webview2-runtime.tar.xz"))
-	return err == nil
+	exeDir := filepath.Dir(exe)
+	if fixedWebview2DirAt(exeDir, profileDir) != "" {
+		return false
+	}
+	return findRuntimeArchive(exeDir) != ""
 }
 
 func runtimeArchiveStamp(xzPath string) string {
+	if xzPath == "" {
+		return ""
+	}
 	fi, err := os.Stat(xzPath)
 	if err != nil {
 		return ""
 	}
-	return fmt.Sprintf("%d:%d", fi.Size(), fi.ModTime().Unix())
+	return fmt.Sprintf("%s:%d:%d", filepath.Base(xzPath), fi.Size(), fi.ModTime().Unix())
 }
 
-// ensureRuntimeExtracted v21.194 方案 A + Wave 3 W3-D7 原子解压与覆盖升级自愈：
-//  1. 若同目录存在 webview2-runtime.tar.xz 且 .runtime-stamp 与已解压目录不一致（便携覆盖升级新版），
-//     自动解压至临时目录 → 校验关键文件 → 写 .runtime-stamp → 原子替换旧目录；
-//  2. 解压失败降级保留现有目录或系统 Evergreen，绝不留残缺半解压目录。
+// ensureRuntimeExtracted 方案 A 运行时发现与可选外挂内核解压：
+//  1. 默认轻量模式（无外挂目录、无兼容包归档）：直接使用系统 WebView2 Evergreen，Degraded=false；
+//  2. 若同目录存在 webview2-runtime\ 或 webview2-runtime*.tar.xz：自动校验/原子解压并切换钉版；
+//  3. 仅当用户主动放置了兼容包归档但解压/校验失败时，才置 Degraded=true 并回退系统内核。
 func ensureRuntimeExtracted(profileDir string) RuntimeStatus {
-	st := RuntimeStatus{Source: "system"}
 	exe, err := os.Executable()
 	if err != nil {
-		if d := fixedWebview2Dir(profileDir); d != "" {
+		return ensureRuntimeExtractedAt("", profileDir)
+	}
+	return ensureRuntimeExtractedAt(filepath.Dir(exe), profileDir)
+}
+
+func ensureRuntimeExtractedAt(exeDir, profileDir string) RuntimeStatus {
+	sysVer := detectSystemWebView2Fn()
+	st := RuntimeStatus{
+		Source:        "system",
+		Version:       sysVer,
+		SystemVersion: sysVer,
+	}
+	if exeDir == "" {
+		if d := fixedWebview2DirAt("", profileDir); d != "" {
 			st.Pinned, st.Dir, st.Source = true, d, "pinned"
 			st.Version = pinnedRuntimeVersion(d)
-			return st
 		}
-		st.Error = "locate exe: " + err.Error()
-		st.Degraded = true
 		return st
 	}
-	dir := filepath.Dir(exe)
-	xzPath := filepath.Join(dir, "webview2-runtime.tar.xz")
+	xzPath := findRuntimeArchive(exeDir)
 	wantStamp := runtimeArchiveStamp(xzPath)
-	rtDir := filepath.Join(dir, "webview2-runtime")
+	rtDir := filepath.Join(exeDir, "webview2-runtime")
 
-	if d := fixedWebview2Dir(profileDir); d != "" {
+	if d := fixedWebview2DirAt(exeDir, profileDir); d != "" {
 		// 若无压缩包，或已解压目录 stamp 与压缩包一致（或非 exe 同目录开发态），直接复用。
 		if wantStamp == "" || !strings.EqualFold(filepath.Clean(d), filepath.Clean(rtDir)) {
 			st.Pinned, st.Dir, st.Source = true, d, "pinned"
@@ -624,16 +704,15 @@ func ensureRuntimeExtracted(profileDir string) RuntimeStatus {
 			st.Version = pinnedRuntimeVersion(d)
 			return st
 		}
-		log.Printf("[webview2] archive stamp changed (portable upgrade detected), refreshing pinned runtime…")
+		log.Printf("[webview2] archive stamp changed (%s), refreshing pinned runtime…", filepath.Base(xzPath))
 	}
 
 	if wantStamp == "" {
-		// 无压缩包且无已解压目录：走 Evergreen 降级
-		st.Error = "webview2-runtime.tar.xz 缺失"
-		st.Degraded = true
+		// 方案 A 默认形态：未携带外挂兼容包，正常使用系统 WebView2 Evergreen（非降级异常）。
+		log.Printf("[webview2] using system WebView2 Evergreen runtime (version=%s)", sysVer)
 		return st
 	}
-	log.Printf("[webview2] extracting pinned runtime into staging dir (one-time, ~10s)…")
+	log.Printf("[webview2] extracting external pinned runtime %s into staging dir (one-time, ~10s)…", filepath.Base(xzPath))
 	t0 := time.Now()
 	sysTar := filepath.Join(os.Getenv("SystemRoot"), "System32", "tar.exe")
 	if _, err := os.Stat(sysTar); err != nil {
@@ -644,7 +723,7 @@ func ensureRuntimeExtracted(profileDir string) RuntimeStatus {
 	}
 
 	// Wave 3 (W3-D7)：先解压到独立临时目录 → 校验核心文件 → 写 stamp → 原子切换，防断电留残缺目录。
-	tmpParent := filepath.Join(dir, fmt.Sprintf(".webview2-runtime.tmp-%d", os.Getpid()))
+	tmpParent := filepath.Join(exeDir, fmt.Sprintf(".webview2-runtime.tmp-%d", os.Getpid()))
 	_ = os.RemoveAll(tmpParent)
 	if err := os.MkdirAll(tmpParent, 0755); err != nil {
 		st.Error = "mkdir staging failed: " + err.Error()
@@ -672,7 +751,7 @@ func ensureRuntimeExtracted(profileDir string) RuntimeStatus {
 	}
 	_ = os.WriteFile(filepath.Join(stagedRt, ".runtime-stamp"), []byte(wantStamp+"\n"), 0644)
 
-	oldBackup := filepath.Join(dir, fmt.Sprintf(".webview2-runtime.old-%d", os.Getpid()))
+	oldBackup := filepath.Join(exeDir, fmt.Sprintf(".webview2-runtime.old-%d", os.Getpid()))
 	_ = os.RemoveAll(oldBackup)
 	movedOld := false
 	if _, serr := os.Stat(rtDir); serr == nil {
@@ -753,9 +832,20 @@ func looksLikeWebView2Version(v string) bool {
 // fixedWebview2Dir 钉版 runtime 发现：优先 exe 同目录，其次 profileDir（开发态）。
 // 目录须直接含 msedgewebview2.exe（Fixed Version 解包形状）。
 func fixedWebview2Dir(profileDir string) string {
-	candidates := []string{profileDir}
+	exeDir := ""
 	if exe, err := os.Executable(); err == nil {
-		candidates = append([]string{filepath.Dir(exe)}, candidates...)
+		exeDir = filepath.Dir(exe)
+	}
+	return fixedWebview2DirAt(exeDir, profileDir)
+}
+
+func fixedWebview2DirAt(exeDir, profileDir string) string {
+	var candidates []string
+	if exeDir != "" {
+		candidates = append(candidates, exeDir)
+	}
+	if profileDir != "" {
+		candidates = append(candidates, profileDir)
 	}
 	for _, base := range candidates {
 		dir := filepath.Join(base, "webview2-runtime")
@@ -764,6 +854,5 @@ func fixedWebview2Dir(profileDir string) string {
 			return dir
 		}
 	}
-	log.Printf("[webview2] no pinned runtime found, falling back to system Evergreen")
 	return ""
 }

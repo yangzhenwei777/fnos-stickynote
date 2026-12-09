@@ -1,5 +1,5 @@
 appname               = stickynote
-version               = 2.6.8
+version               = 2.6.9
 display_name          = Sticky note
 platform              = x86
 # checksum 字段由 fnpack build 自动计算注入，请勿手动填写
@@ -11,6 +11,7 @@ desktop_uidir         = ui
 desktop_applaunchname = stickynote.Application
 desc                  = Sticky note 便签应用
 changelog             = """
+2.6.9 — 桌面绿色版瘦身 97%（~7.7 MB 轻量包 + 启动崩溃哨兵自动安全渲染 + 可选独立兼容内核包）、手动检查更新与 2FA 设备/验证记录展示、账号与设备页按钮间距优化、老合并表格列宽网格修复、恢复门禁高并发活锁修复及 Go 双端漏洞基线全量复查。零破坏性 schema 变更、零新增运行时依赖。
 2.6.8 — 全栈安全加固、桌面同步可靠性与 WebView2 瘦身、大库性能优化及 fnOS 生命周期闭环：Bootstrap 快照改白名单新建库（修非首用户 FK 与零敏感残留）；文件夹访问锁全出口补齐（含回收站/公开分享）；sync/push 补 HTML 消毒与配额/加密列；TOTP/改密 bcrypt 移出写锁事务；RestorationGate 消 TOCTOU；前端摘要消 XSS、收紧 DOMPurify、统一单飞换票、隐藏桌面未接线入口；桌面同步 6 项可靠性修复 + WebView2 瘦身与原子升级；FTS5 精准触发器 + 4 复合索引 + Workbox 修复；fnOS 生命周期两阶段清扫与 app.sock 自愈。零新增运行时依赖。
 2.6.7 — 全部笔记视图选中笔记时，左侧文件夹列表显示归属蓝点：选中笔记（预览/编辑）时其所属文件夹行右侧显示蓝色小圆点，切换跟随、取消消失；默认「我的笔记」与自定义文件夹均适用；仅「全部笔记」视图生效。纯前端改动，零 schema、零后端/API、零新增依赖。
 2.6.6 — 安全升级、保存一致性、Outbox 原子化与大载荷边界修复：Go 1.26.11；自动保存防旧响应覆盖新输入；本地业务写与 Outbox 同事务；100MB 正文边界修复；logger 并发生命周期修复；前端与发布门禁加固。零 schema 变更。

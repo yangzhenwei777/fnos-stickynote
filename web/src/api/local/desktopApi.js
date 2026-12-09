@@ -370,8 +370,7 @@ export function reportJSError (summary) {
   } catch { /* 上报通道本身不得再抛 */ }
 }
 
-// v21.196 O3：钉版 runtime 来源状态（是否已降级到系统 Evergreen）。
-// 降级意味着可能撞上 Evergreen 153 的渲染崩溃（X1），必须让用户知道而不是静默。
+// 方案 A：WebView2 运行时来源、实际版本、外挂包异常与渲染安全模式状态。
 // 桥不可用 / 旧版本无此绑定 → 返回 null（调用方按「未知」处理，不报错）。
 export async function fetchRuntimeStatus () {
   try {
@@ -380,6 +379,43 @@ export async function fetchRuntimeStatus () {
     return await s.RuntimeStatus()
   } catch {
     return null
+  }
+}
+
+// 方案 A：前端根组件挂载完成后回调 Go 侧关闭本次启动崩溃哨兵。
+// 桥不可用 / 旧版本无此绑定时静默跳过，绝不阻塞主流程。
+export async function markUIMounted () {
+  try {
+    const s = window.go && window.go.main && window.go.main.LocalService
+    if (!s || typeof s.MarkUIMounted !== 'function') return null
+    return await s.MarkUIMounted()
+  } catch {
+    return null
+  }
+}
+
+// 方案 A：清除固化的安全渲染模式，下次启动恢复标准硬件加速渲染。
+export async function resetRenderSafeMode () {
+  return callBridge('ResetRenderSafeMode')
+}
+
+// O7：手动检查 GitHub 公开仓最新正式 Release（不依赖 NAS 登录态，不自动下载）。
+export async function checkForUpdates () {
+  return callBridge('CheckForUpdates')
+}
+
+// O7：通过系统默认浏览器打开官方 Releases 页面（Go 侧白名单校验）。
+export async function openReleasePage (url) {
+  const s = bridge()
+  if (s && typeof s.OpenReleasePage === 'function') {
+    return s.OpenReleasePage(String(url || ''))
+  }
+  if (typeof window !== 'undefined' && window.runtime && typeof window.runtime.BrowserOpenURL === 'function') {
+    window.runtime.BrowserOpenURL(String(url || ''))
+    return
+  }
+  if (typeof window !== 'undefined' && typeof window.open === 'function') {
+    window.open(String(url || ''), '_blank', 'noopener,noreferrer')
   }
 }
 

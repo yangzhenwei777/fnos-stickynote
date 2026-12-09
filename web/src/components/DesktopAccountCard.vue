@@ -12,8 +12,12 @@ const {
   urlCheck, urlCheckBlocked,
   online, recoverable, reloginRequired, retryInSec, retryInMin,
   stateLine, stateLevel,
+  runtimeSummary, runtimeSafeModeActive, runtimeSafeResetDone,
+  deviceSummary, lastLoginText, lastRevalidateText, lastTotpText, totpStepLastText,
+  updateInfo, updateError,
   refresh, onLogin, onVerifyTotp, cancelTotp,
-  onForceResync, onRetryNow, onLogout, onBootstrap, onExportDiagnostics
+  onForceResync, onRetryNow, onLogout, onBootstrap, onExportDiagnostics,
+  onResetRenderSafeMode, onCheckUpdates, onOpenReleasePage
 } = useDesktopAccount()
 </script>
 
@@ -97,8 +101,11 @@ const {
       />
       <div class="acct-state-text">
         <strong>{{ stateLine }}</strong>
-        <small v-if="st.last_login_at">上次登录 {{ st.last_login_at }}</small>
+        <small v-if="lastLoginText">上次登录 {{ lastLoginText }}</small>
         <small v-else-if="st.server_url">服务器 {{ st.server_url }}</small>
+        <small v-if="lastRevalidateText">上次联网重验 {{ lastRevalidateText }}</small>
+        <small v-if="lastTotpText">上次两步验证 {{ lastTotpText }}</small>
+        <small v-if="deviceSummary">本机设备 {{ deviceSummary }}</small>
         <small v-if="st.revalidate_due === true">距上次联网重验已超期，建议尽快登录确认</small>
         <!-- ⭐ v21.218：恢复态明确告知「无需重新登录」，避免用户反复重登 -->
         <small v-if="recoverable && !online">本机凭据完好，联网后会自动继续同步，无需重新登录</small>
@@ -189,24 +196,83 @@ const {
     </el-alert>
 
     <section class="acct-block">
+      <h4>版本与更新</h4>
+      <p class="acct-hint">
+        手动检测 GitHub 公开仓最新正式版本（仅提示版本与下载页链接，不自动下载；纯内网无公网时无法联网探测）。
+      </p>
+      <div class="acct-actions">
+        <el-button
+          size="small"
+          plain
+          :loading="busy === 'update'"
+          @click="onCheckUpdates"
+        >
+          检查更新
+        </el-button>
+        <el-button
+          v-if="updateInfo && updateInfo.release_url"
+          size="small"
+          type="primary"
+          plain
+          @click="onOpenReleasePage"
+        >
+          {{ updateInfo.has_update ? '前往下载页' : '查看发布页' }}
+        </el-button>
+      </div>
+      <p
+        v-if="updateError"
+        class="acct-err acct-err--below"
+      >
+        {{ updateError }}
+      </p>
+      <p
+        v-else-if="updateInfo"
+        class="acct-hint acct-hint--result"
+      >
+        <strong v-if="updateInfo.has_update">
+          发现新版本 v{{ updateInfo.latest_version }}（当前 v{{ updateInfo.current_version }}）
+        </strong>
+        <template v-else>
+          当前已是最新版本（v{{ updateInfo.current_version }}）
+        </template>
+        <span v-if="updateInfo.summary"> · {{ updateInfo.summary }}</span>
+      </p>
+    </section>
+
+    <section class="acct-block">
       <h4>排障协助</h4>
       <p class="acct-hint">
-        导出诊断包（应用日志、内置运行组件来源、WebView2 实际版本、本机档案代数与实体计数）。
+        导出诊断包（应用日志、WebView2 运行模式与实际版本、本机档案代数与实体计数）。
         <strong>不含笔记正文</strong>，可安全发给维护者。
       </p>
-      <el-button
-        size="small"
-        plain
-        style="margin-top: 8px"
-        :loading="busy === 'diag'"
-        @click="onExportDiagnostics"
+      <p
+        v-if="runtimeSummary"
+        class="acct-hint acct-hint--meta"
       >
-        导出诊断包
-      </el-button>
+        当前运行内核：{{ runtimeSummary }}
+      </p>
+      <div class="acct-actions">
+        <el-button
+          size="small"
+          plain
+          :loading="busy === 'diag'"
+          @click="onExportDiagnostics"
+        >
+          导出诊断包
+        </el-button>
+        <el-button
+          v-if="runtimeSafeModeActive && !runtimeSafeResetDone"
+          size="small"
+          plain
+          :loading="busy === 'render-reset'"
+          @click="onResetRenderSafeMode"
+        >
+          恢复标准渲染
+        </el-button>
+      </div>
       <p
         v-if="diagPath"
-        class="acct-hint"
-        style="margin-top: 8px; word-break: break-all;"
+        class="acct-hint acct-hint--result"
       >
         已导出：{{ diagPath }}
       </p>
@@ -264,6 +330,9 @@ const {
           autocomplete="one-time-code"
           @keyup.enter="onVerifyTotp"
         />
+        <p class="acct-totp-hint">
+          出于安全策略，重新登录需再次输入两步动态码<template v-if="totpStepLastText">（上次验证：{{ totpStepLastText }}）</template>。
+        </p>
       </label>
       <p
         v-if="formError"
@@ -390,7 +459,8 @@ const {
 .acct-actions {
   display: flex;
   flex-wrap: wrap;
-  gap: 8px;
+  align-items: center;
+  gap: 10px;
   width: 100%;
   padding-top: 2px;
 }
@@ -398,9 +468,42 @@ const {
   font-size: 12px;
   color: var(--text-muted);
 }
+.acct-block {
+  margin-top: 24px;
+  padding-top: 20px;
+  border-top: 1px solid var(--border-light);
+}
+.acct-block:first-of-type {
+  margin-top: 8px;
+  padding-top: 0;
+  border-top: none;
+}
 .acct-block h4 {
-  margin: 0 0 12px;
+  margin: 0 0 10px;
   font-size: 15px;
+  font-weight: 600;
+  color: var(--text-primary);
+}
+.acct-hint {
+  margin: 0 0 10px;
+  font-size: 13px;
+  color: var(--text-muted);
+  line-height: 1.65;
+}
+.acct-hint:last-child {
+  margin-bottom: 0;
+}
+.acct-hint--meta {
+  margin-top: 4px;
+  margin-bottom: 12px;
+}
+.acct-hint--result {
+  margin-top: 12px;
+  margin-bottom: 0;
+  word-break: break-all;
+}
+.acct-block > .acct-actions {
+  margin: 14px 0 4px;
 }
 .acct-field {
   display: block;
@@ -417,14 +520,19 @@ const {
   color: var(--el-color-danger, #f56c6c);
   margin: 0 0 10px;
 }
-.acct-actions {
-  display: flex;
-  gap: 12px;
+.acct-err--below {
+  margin: 12px 0 0;
+}
+.acct-totp-hint {
+  font-size: 12px;
+  color: var(--text-muted);
+  line-height: 1.5;
+  margin: 6px 0 0;
 }
 .acct-tip {
   font-size: 12px;
   color: var(--text-muted);
   line-height: 1.7;
-  margin-top: 12px;
+  margin-top: 14px;
 }
 </style>

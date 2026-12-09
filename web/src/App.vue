@@ -19,7 +19,7 @@ import { useConfigStore } from '@/stores/config'
 import { useFolderStore } from '@/stores/folder'
 import FolderPasswordDialog from '@/components/FolderPasswordDialog.vue'
 import { IS_DESKTOP } from '@/api/local/transport'
-import { fetchRuntimeStatus } from '@/api/local/desktopApi'
+import { fetchRuntimeStatus, markUIMounted } from '@/api/local/desktopApi'
 // ⭐ v21.220：桌面状态仓库在**应用入口**启动（不是组件里）。
 // 213 实机教训：组件挂载时机不可靠（首屏恰逢 WebView2 初始化 + 换代窗口），
 // 而状态仓库的生命周期必须 = 应用生命周期，且自带 20s 无条件心跳。
@@ -34,19 +34,20 @@ onMounted(() => {
   if (IS_DESKTOP) {
     folderStore.restoreUnlocks()
   }
-  // v21.196 O3：钉版 WebView2 若已降级到系统内核，界面可能空白/崩溃（Evergreen 153 已实证）。
-  // 降级不再是静默——这里给一条不自动消失的告警，用户可据此决定是否重装。
+  // 方案 A：前端根组件挂载完成后立即回执 Go 侧关闭启动崩溃哨兵；
+  // 默认走系统 WebView2 不再弹窗告警，仅在用户主动放置的外挂兼容内核包损坏/解压失败时提示。
   if (IS_DESKTOP) {
     // ⚠ 仓库先启动：它必须在任何组件取状态**之前**就开始维护，
     //   否则账号卡片挂载时拿到的仍是空对象（213 事故的直接成因）。
     startDesktopStatus()
+    markUIMounted()
     fetchRuntimeStatus().then(st => {
       if (st && st.degraded) {
         ElMessage({
-          type: 'error',
+          type: 'warning',
           duration: 0,
           showClose: true,
-          message: `内置运行组件不可用，已回退系统浏览器内核（${st.webview2 || '版本未知'}），可能出现界面空白或崩溃。建议重新安装本应用。技术信息：${st.error || '未知原因'}`
+          message: `外挂兼容内核包解压失败，本次已回退系统 WebView2（${st.webview2 || st.system_version || '版本未知'}）。可重新放入完整的 webview2-runtime-*.tar.xz 或删除该压缩包以使用系统内核。技术信息：${st.error || '未知原因'}`
         })
       }
     })

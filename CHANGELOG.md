@@ -4,6 +4,13 @@
 
 - License: relicensed from MIT to AGPL-3.0-or-later. Releases up to and including v2.6.3 remain available under the MIT License.
 
+## 2.6.9
+
+- Windows desktop client slimming & crash protection (Plan A): the default portable zip drops from ~272 MB to **~7.7 MB** (-97%) by using the system WebView2 Evergreen runtime instead of bundling ~252 MB Fixed Version inside the main archive. Added a startup crash sentinel (`startup-guard.json`) with automatic tiered safe rendering fallback (`safe_gpu` → `safe_full` → Chinese recovery guidance), CLI flags (`--safe-mode` / `--disable-gpu` / `--reset-safe-mode`), one-click standard rendering restore in Profile → Account & Device, and an optional standalone trimmed compatible WebView2 156 pack (`webview2-runtime-156.0.4314.50.tar.xz`, 183.6 MB) that auto-extracts when placed next to the exe.
+- Desktop client UX: added manual "Check for Updates" against GitHub Releases (never phones home automatically, never auto-downloads), surfaced local device name / last revalidation / last TOTP verification timestamps in Account & Device (preserving per-login 2FA verification), and polished section & button spacing in the Account & Device settings panel.
+- Server & editor fixes: fixed `tableExt.parseCellColWidth` logical column mapping for legacy merged tables with `colspan`/`rowspan`, added `ServeUpload` regression tests for Windows lowercase drive paths and access control, fixed a `RestorationGate` `TryEnterRequest` high-concurrency polling livelock, and refreshed Go `govulncheck` vulnerability baselines ahead of 2026-12-31 expiry (server 231→1, desktop 1→1, renewed to 2027-06-30).
+- No breaking schema changes, no new runtime dependencies.
+
 ## 2.6.8
 
 - Security & data consistency: bootstrap snapshots now build a fresh allowlisted SQLite database (eliminating non-first-user FK failures and freelist/sensitive-table residue; download strictly scoped to owner); folder access locks enforced across all mutation/trash/public-share exits; `sync/push` enforces HTML sanitization, note/content quotas, and encrypted-column updates; TOTP/password `bcrypt` moved out of write-lock transactions; `RestorationGate` atomic TOCTOU fix and graceful background-worker draining.

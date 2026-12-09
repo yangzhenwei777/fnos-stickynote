@@ -106,7 +106,13 @@ func TestExportDiagnosticsProducesZipWithoutNoteContent(t *testing.T) {
 	if err := os.WriteFile(filepath.Join(dir, "logs", "app-2026-10-08.log"), []byte("hello-log"), 0600); err != nil {
 		t.Fatal(err)
 	}
-	writeRuntimeStatus(dir, RuntimeStatus{Pinned: true, Source: "pinned", Version: "133.0.3065.92"})
+	writeRuntimeStatus(dir, RuntimeStatus{
+		Pinned:        true,
+		Source:        "pinned",
+		Version:       "156.0.4314.50",
+		SystemVersion: "158.0.4370.61",
+		SafeMode:      renderModeSafeGPU,
+	})
 	if err := os.MkdirAll(filepath.Join(dir, "generations", "g-000001"), 0700); err != nil {
 		t.Fatal(err)
 	}
@@ -154,7 +160,7 @@ func TestExportDiagnosticsProducesZipWithoutNoteContent(t *testing.T) {
 	b, _ := io.ReadAll(rc)
 	rc.Close()
 	sum := string(b)
-	for _, want := range []string{"version=", "runtime.pinned=true", "source=pinned", "webview2.last_version="} {
+	for _, want := range []string{"version=", "runtime.pinned=true", "source=pinned", "runtime.safe_mode=safe_gpu", "system_webview2=158.0.4370.61", "webview2.last_version="} {
 		if !strings.Contains(sum, want) {
 			t.Fatalf("summary 缺少 %s：\n%s", want, sum)
 		}

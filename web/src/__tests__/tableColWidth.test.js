@@ -9,7 +9,7 @@ import { describe, it, expect } from 'vitest'
 import { mount, flushPromises } from '@vue/test-utils'
 import TiptapEditor from '@/components/TiptapEditor.vue'
 import { stripLegacyColWidthArtifacts } from '@/components/editor/tableColWidth'
-import { parseCellColWidth, readColWidthFromCol } from '@/components/editor/tableExt'
+import { parseCellColWidth, readColWidthFromCol, resolveCellColumnRange } from '@/components/editor/tableExt'
 
 const sleep = (ms) => new Promise((r) => setTimeout(r, ms))
 async function waitEditor (w) {
@@ -83,6 +83,40 @@ describe('parseCellColWidth 列宽三通道', () => {
     const d2 = new DOMParser().parseFromString(
       '<table><tbody><tr><td colwidth="180,120">x</td></tr></tbody></table>', 'text/html')
     expect(parseCellColWidth(d2.querySelector('td'))).toEqual([180, 120])
+  })
+
+  it('X13：colspan 之后的单元格按逻辑列号取 col（不再按 DOM 子节点序号错位）', () => {
+    const d3 = new DOMParser().parseFromString(
+      '<table><colgroup><col style="width: 180px"><col style="width: 240px"><col style="width: 300px"></colgroup>' +
+        '<tbody><tr><td colspan="2">AB</td><td>C</td></tr></tbody></table>',
+      'text/html'
+    )
+    const table = d3.querySelector('table')
+    const tds = d3.querySelectorAll('td')
+    expect(resolveCellColumnRange(table, tds[0])).toEqual({ startCol: 0, colspan: 2 })
+    expect(resolveCellColumnRange(table, tds[1])).toEqual({ startCol: 2, colspan: 1 })
+    expect(parseCellColWidth(tds[0])).toEqual([180, 240])
+    expect(parseCellColWidth(tds[1])).toEqual([300])
+  })
+
+  it('X13：rowspan + colspan 复合老合并表按网格映射准确取列宽', () => {
+    const d4 = new DOMParser().parseFromString(
+      '<table><colgroup><col style="width: 100px"><col style="width: 200px"><col style="width: 300px"><col style="width: 400px"></colgroup>' +
+        '<tbody>' +
+          '<tr><td rowspan="2">R0C0</td><td colspan="2">R0C1-2</td><td>R0C3</td></tr>' +
+          '<tr><td>R1C1</td><td colspan="2">R1C2-3</td></tr>' +
+        '</tbody></table>',
+      'text/html'
+    )
+    const rows = d4.querySelectorAll('tr')
+    const r0 = rows[0].querySelectorAll('td')
+    const r1 = rows[1].querySelectorAll('td')
+    expect(parseCellColWidth(r0[0])).toEqual([100])
+    expect(parseCellColWidth(r0[1])).toEqual([200, 300])
+    expect(parseCellColWidth(r0[2])).toEqual([400])
+    // 第二行 DOM 第 0 格实际位于逻辑第 1 列（第 0 列被上一行 rowspan 占用）
+    expect(parseCellColWidth(r1[0])).toEqual([200])
+    expect(parseCellColWidth(r1[1])).toEqual([300, 400])
   })
 })
 

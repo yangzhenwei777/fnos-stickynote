@@ -30,10 +30,77 @@ export function readColWidthFromCol (col) {
 }
 
 /**
+ * 收集归属于当前 table 的全部直接 <col> 定义（展开 col[span]，排除嵌套子表内的 colgroup）。
+ * @param {Element} table
+ * @returns {Element[]}
+ */
+function collectTableCols (table) {
+  const cols = []
+  for (const child of Array.from(table.children)) {
+    const tag = child.tagName && child.tagName.toUpperCase()
+    if (tag !== 'COLGROUP') continue
+    for (const c of Array.from(child.children)) {
+      if (!c.tagName || c.tagName.toUpperCase() !== 'COL') continue
+      const spRaw = parseInt(c.getAttribute('span') || '1', 10)
+      const span = Number.isFinite(spRaw) && spRaw > 0 ? spRaw : 1
+      for (let i = 0; i < span; i++) cols.push(c)
+    }
+  }
+  return cols
+}
+
+/**
+ * 计算单元格在所属表格中的真实逻辑列起始下标与跨列数（兼容 colspan / rowspan 与嵌套表）。
+ * 按 HTML 表格占格规则逐行推进，修复按 DOM 子节点序号取 col 在合并单元格后错位的问题（X13）。
+ * @param {Element} table
+ * @param {Element} cell
+ * @returns {{ startCol: number, colspan: number }|null}
+ */
+export function resolveCellColumnRange (table, cell) {
+  if (!table || !cell) return null
+  const rows = []
+  for (const child of Array.from(table.children)) {
+    const tag = child.tagName && child.tagName.toUpperCase()
+    if (tag === 'TR') {
+      rows.push(child)
+    } else if (tag === 'THEAD' || tag === 'TBODY' || tag === 'TFOOT') {
+      for (const tr of Array.from(child.children)) {
+        if (tr.tagName && tr.tagName.toUpperCase() === 'TR') rows.push(tr)
+      }
+    }
+  }
+  const occupied = []
+  for (let r = 0; r < rows.length; r++) {
+    if (!occupied[r]) occupied[r] = []
+    let colIdx = 0
+    for (const el of Array.from(rows[r].children)) {
+      const tag = el.tagName && el.tagName.toUpperCase()
+      if (tag !== 'TD' && tag !== 'TH') continue
+      while (occupied[r][colIdx]) colIdx++
+      const csRaw = parseInt(el.getAttribute('colspan') || '1', 10)
+      const rsRaw = parseInt(el.getAttribute('rowspan') || '1', 10)
+      const colspan = Number.isFinite(csRaw) && csRaw > 0 ? csRaw : 1
+      const rowspan = Number.isFinite(rsRaw) && rsRaw > 0 ? rsRaw : 1
+      if (el === cell) {
+        return { startCol: colIdx, colspan }
+      }
+      for (let dr = 0; dr < rowspan; dr++) {
+        if (!occupied[r + dr]) occupied[r + dr] = []
+        for (let dc = 0; dc < colspan; dc++) {
+          occupied[r + dr][colIdx + dc] = true
+        }
+      }
+      colIdx += colspan
+    }
+  }
+  return null
+}
+
+/**
  * 单元格列宽解析（三通道通吃）：
  *  1. `colwidth="180"` / `colwidth="180,120"`（跨合单元格，逗号分隔）
  *  2. 同列 `col` 的 `width` 属性（Tiptap 官方回退口径）
- *  3. 同列 `col` 的 `style="width:180px"`（本仓存量入库形态，R3 新增通道）
+ *  3. 同列 `col` 的 `style="width:180px"`（本仓存量入库形态，R3 新增通道；X13 起按逻辑列网格映射）
  * @param {Element} element th/td 元素
  * @returns {number[]|null}
  */
@@ -43,14 +110,19 @@ export function parseCellColWidth (element) {
     const arr = raw.split(',').map(v => parseInt(v, 10)).filter(n => Number.isFinite(n) && n > 0)
     if (arr.length) return arr
   }
-  const row = element.parentElement
   const table = element.closest && element.closest('table')
-  if (!row || !table) return null
-  const idx = Array.from(row.children).indexOf(element)
-  if (idx < 0) return null
-  const col = table.querySelectorAll('colgroup > col')[idx]
-  const w = readColWidthFromCol(col)
-  return w ? [w] : null
+  if (!table) return null
+  const range = resolveCellColumnRange(table, element)
+  if (!range) return null
+  const cols = collectTableCols(table)
+  const widths = []
+  let hasExplicit = false
+  for (let i = 0; i < range.colspan; i++) {
+    const w = readColWidthFromCol(cols[range.startCol + i] || null)
+    if (w) hasExplicit = true
+    widths.push(w || 0)
+  }
+  return hasExplicit ? widths : null
 }
 
 /** 在节点基础上覆写 colwidth 解析器（保留父级其余属性定义） */

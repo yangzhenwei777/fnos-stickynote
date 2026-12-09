@@ -16,7 +16,7 @@ English · [简体中文](README.md)
 
 [Features](#features) · [Screenshots](#screenshots) · [Quick Start](#quick-start) · [Security](#security-and-privacy) · [Architecture](#architecture)
 
-<img src="docs/images/pc-main.jpg" alt="Sticky note 2.6.8 desktop UI" width="100%">
+<img src="docs/images/pc-main.jpg" alt="Sticky note desktop UI" width="100%">
 
 </div>
 
@@ -30,7 +30,7 @@ English · [简体中文](README.md)
 - **Simple to deploy**: install the fpk from the fnOS App Center, run Docker, or start a single binary. No Redis, no message queue, no external database.
 - **Built for long-running NAS use**: Go + pure-Go SQLite, `CGO_ENABLED=0`, low idle footprint.
 
-> Maintained up to the **2.6.8 baseline**; see [Releases](https://github.com/yangzhenwei777/fnos-stickynote/releases) for published builds verified on fnOS hardware, the portable Windows client, and full regression suites.
+> Maintained up to **2.6.9** (previous baseline 2.6.8); see [Releases](https://github.com/yangzhenwei777/fnos-stickynote/releases) for published builds verified on fnOS hardware, the slim portable Windows client, and full regression suites.
 
 ## Features
 
@@ -47,7 +47,7 @@ English · [简体中文](README.md)
 | **Admin** | Disable/delete users, reset passwords, registration switch (closed by default after first admin), per-user quotas, audit logs |
 | **Clients** | Browser, PWA, responsive mobile, fnOS App / FN Connect, Windows offline client |
 | **Interop** | Markdown / HTML / TXT import, Markdown export (base64-embedded images), batch ZIP export, long-image PNG export |
-| **Experience** | Adaptive dark mode, 3-second auto-hiding desktop scrollbars, dedicated mobile layout, portable desktop build with bundled WebView2 156 |
+| **Experience** | Adaptive dark mode, 3-second auto-hiding desktop scrollbars, dedicated mobile layout, ~7.7 MB slim portable desktop build (system WebView2 + crash guard + optional external runtime) |
 
 ## Highlights
 
@@ -104,7 +104,7 @@ The reading view uses a pinned header and two independently scrolling columns:
 
 - **Browser / PWA**: responsive desktop and mobile layouts, installable, adaptive dark mode.
 - **fnOS**: fpk installation, fnOS App / FN Connect / browser access, TCP + unix socket (`app.sock`) dual listening with two-stage orphan cleanup and self-healing across upgrades.
-- **Windows desktop**: portable Wails client with local SQLite, atomic transactional outbox writes, incremental sync and generational store swapping, a four-way conflict center, DPAPI-encrypted credentials, portable `.snbak` backup, and bundled WebView2 `156.0.4314.50` with atomic upgrade refresh.
+- **Windows desktop**: slim portable Wails client (~7.7 MB archive) with local SQLite, atomic transactional outbox writes, incremental sync and generational store swapping, a four-way conflict center, DPAPI-encrypted credentials, portable `.snbak` backup, manual update checks, 2FA device metadata, and system WebView2 with a startup crash sentinel & tiered safe rendering (plus optional external WebView2 `156.0.4314.50` runtime pack).
 - **Docker**: `davyang/sticky-note` for `linux/amd64` and `linux/arm64`.
 
 ## Screenshots
@@ -125,7 +125,7 @@ The reading view uses a pinned header and two independently scrolling columns:
 |---|---|---|
 | ![Mobile note list](docs/images/m-list.jpg) | ![Mobile reading view](docs/images/m-note.jpg) | ![Mobile dark mode](docs/images/m-dark.jpg) |
 
-> Screenshots captured from **2.6.8**.
+> Historical note: screenshots captured from **2.6.8**.
 
 ## Quick Start
 
@@ -145,10 +145,10 @@ docker run -d --name sticky-note \
   -v sticky-note-data:/app/data \
   -e TZ=Asia/Shanghai \
   --restart unless-stopped \
-  davyang/sticky-note:2.6.8
+  davyang/sticky-note:2.6.9
 ```
 
-For production, pin a specific release tag (such as `2.6.8`); `latest` is available for quick evaluation. Data lives in `/app/data` (SQLite, attachments and `.jwt_secret`); back up that directory. The container uses plain TCP mode; the fnOS unix-socket gateway is only used by the fpk deployment.
+For production, pin a specific release tag (such as `2.6.9`); `latest` is available for quick evaluation. Data lives in `/app/data` (SQLite, attachments and `.jwt_secret`); back up that directory. The container uses plain TCP mode; the fnOS unix-socket gateway is only used by the fpk deployment.
 
 ### Standalone binary / Build from source
 
@@ -156,7 +156,7 @@ Requires Go 1.26.11+ and Node.js 22+; the desktop build also needs Wails CLI v2.
 
 ```bash
 make build          # builds release/<version>/sticky-note for current platform
-./release/2.6.8/sticky-note
+./release/2.6.9/sticky-note
 # http://localhost:13389 (the first registered user becomes admin)
 ```
 
@@ -173,7 +173,7 @@ The Windows portable build uses `desktop/scripts/build-desktop.ps1`.
 
 1. Download `sticky-note-desktop-<version>-windows-amd64.zip` and its `SHA256SUMS` from [Releases](https://github.com/yangzhenwei777/fnos-stickynote/releases).
 2. Extract and run `sticky-note-desktop.exe` (no installer or registry writes).
-3. Portable data lives in `sticky-note-data/` next to the exe (`portable.mode`); the bundled WebView2 runtime is extracted on first launch.
+3. Portable data lives in `sticky-note-data/` next to the exe (`portable.mode`); launches directly on system WebView2 (~7.7 MB archive, zero first-run unpacking). For extreme compatibility environments, optionally drop the standalone `webview2-runtime-156.0.4314.50.tar.xz` pack from Releases next to the exe for automatic takeover.
 4. Connect to a remote NAS or use the local offline workspace; changes sync incrementally when online.
 
 ### Environment variables
@@ -201,7 +201,7 @@ The Windows portable build uses `desktop/scripts/build-desktop.ps1`.
 | Brute force | IP / username / account rate limits, persisted in memory and SQLite |
 | Attachments | Magic-number validation; UUID names; lifecycle state machine; grace-period recovery |
 | Backup | Encrypted `.snbak`; per-file hashes; integrity check before restore; encrypted credentials |
-| Dependencies | Pinned builds and CI; govulncheck / npm audit baseline diff (`npm audit` 0 vulnerabilities in 2.6.8); SBOM delivery |
+| Dependencies | Pinned builds and CI; govulncheck / npm audit baseline diff (`npm audit` 0 vulnerabilities in 2.6.9; Go `govulncheck` baselines refreshed); SBOM delivery |
 
 The project has completed four rounds of independent third-party security auditing and maintains a vulnerability baseline for known findings. Security-sensitive paths are fail-closed: invalid states, corrupt backups and untrusted attachments are rejected rather than allowed.
 
@@ -221,22 +221,22 @@ flowchart LR
 |---|---|
 | Backend | Go 1.26.11, Gin 1.10.1, SQLite (modernc.org/sqlite, pure Go, no CGO), single binary |
 | Frontend | Vue 3.5, Vite 8.3.4 (rolldown), Element Plus 2.8, Tiptap 3.31, Pinia |
-| Desktop | Wails v2.16.0, local SQLite, bundled WebView2 156.0.4314.50 |
+| Desktop | Wails v2.16.0, local SQLite, system WebView2 + startup crash guard (optional external WebView2 156.0.4314.50 pack) |
 | Packaging | fnpack 1.2.3, multi-arch Docker (amd64 / arm64) |
 | Testing | Go test (race), Vitest, Playwright E2E, smoke / migration / edge scripts, VM regression |
 
 ## Quality
 
-Latest baseline verification (2.6.8, 2026-12-01):
+Latest release verification (2.6.9, 2026-12-09; previous baseline 2.6.8):
 
 | Gate | Result |
 |---|---|
 | Go tests | server 19 / 19 packages + desktop 7 / 7 packages green (CI runs `-race` and coverage gates); gofmt / vet clean |
-| Frontend unit tests | Vitest 533 / 533 (63 files); ESLint 0 · Stylelint 0 |
+| Frontend unit tests | Vitest 543 / 543 (65 files); ESLint 0 · Stylelint 0 |
 | Integration suites | Smoke 460 / 460, migration 25 / 25, edge 28 / 28 |
-| Real-device fnOS check | Data-preserving upgrade, `app.sock` gateway + TCP `:13389` dual listeners, stop/start and orphan cleanup verified |
-| Desktop release gate | `exe -version=2.6.8`, pinned WebView2 156.0.4314.50, brand icons and zero-TCP-listener checks GREEN |
-| Dependencies | Go 74 modules / npm 44 direct dependencies; live `npm audit` 0 vulnerabilities |
+| Real-device check | fnOS install/gateway/TCP dual listeners and Windows slim desktop client verified |
+| Desktop release gate | Slim portable zip ~7.7 MB (`exe -version=2.6.9`), system WebView2 + startup crash guard + optional external 156 runtime pack, brand icons and zero-TCP-listener checks GREEN |
+| Dependencies | Go 74 modules / npm 44 direct dependencies; live `npm audit` 0 vulnerabilities, Go `govulncheck` baselines refreshed |
 
 CI also runs `go test -race`, 11-package coverage gates, zero-warning ESLint & Stylelint, govulncheck / npm audit baseline diff, Playwright E2E, secret scanning, VERSION/manifest consistency checks, and fpk structure/version assertions.
 

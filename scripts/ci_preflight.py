@@ -11,7 +11,7 @@
 1) 元数据单一事实源：VERSION / manifest / wails / 根 VERSION 不允许漂移。
 2) 发布面一致性：Docker 正式 tag 必须是 X.Y.Z；预发布 -R 不允许触发正式 tag。
 3) 基础文本卫生：Go/Python/YAML/PowerShell 文件必须有 EOF 换行。
-4) WebView2 已登记哈希在 CI 与构建脚本之间一致。
+4) 桌面端方案 A 轻量构建策略与 CI 门禁链路一致。
 5) 可选运行 SBOM 门禁与凭据扫描，保证 push 前能复现 CI 的低成本门禁。
 
 退出码：0=通过；1=发现阻断项；2=脚本自身无法运行。
@@ -137,29 +137,24 @@ def check_text_hygiene(problems):
         print("  tracked text files end with newline")
 
 
-def extract_hex_list(text, marker):
-    match = re.search(re.escape(marker) + r"\s*=\s*@?\(([\s\S]*?)\)", text)
-    if not match:
-        return []
-    return sorted({item.lower() for item in HEX64.findall(match.group(1))})
-
-
-def check_webview_hashes(problems):
-    print("== 4. WebView2 已登记哈希 ==")
+def check_desktop_build_policy(problems):
+    print("== 4. 桌面轻量构建与 CI 策略 ==")
     build_path = ROOT / "desktop" / "scripts" / "build-desktop.ps1"
     ci_path = ROOT / ".github" / "workflows" / "ci.yml"
     if not build_path.is_file() or not ci_path.is_file():
-        add_problem(problems, "webview2 hashes", "missing build script or CI workflow")
+        add_problem(problems, "desktop policy", "missing build script or CI workflow")
         return
-    build_hashes = extract_hex_list(read_text(build_path), "$WV2_PREPACK_SHA256")
-    ci_hashes = extract_hex_list(read_text(ci_path), "$expected")
-    if not build_hashes or not ci_hashes:
-        add_problem(problems, "webview2 hashes", "cannot parse registered hash list")
-        return
-    if build_hashes != ci_hashes:
-        add_problem(problems, "webview2 hashes", f"build={build_hashes} ci={ci_hashes}")
-    else:
-        print(f"  registered hash list OK ({len(build_hashes)} entries)")
+    build_text = read_text(build_path)
+    ci_text = read_text(ci_path)
+    for token in ("-PackRuntimeOnly", "-BundleWebView2", "Test-Wv2XzClean", "zip slim portable gate OK"):
+        if token not in build_text:
+            add_problem(problems, "desktop build script", f"missing Plan A guard token: {token}")
+    if "build-desktop.ps1" not in ci_text or "check-no-listen.ps1" not in ci_text:
+        add_problem(problems, "ci desktop job", "missing build-desktop.ps1 or check-no-listen.ps1 invocation")
+    if "WebView2 预打包资产 SHA256 校验" in ci_text:
+        add_problem(problems, "ci desktop job", "obsolete prepack WebView2 runtime step still present in ci.yml")
+    if not any(p.startswith(("desktop ", "ci desktop")) for p in problems):
+        print("  desktop Plan A slim build & CI gate OK")
 
 
 def run_gate(problems, label, args, cwd=ROOT):
@@ -193,7 +188,7 @@ def main():
         return 1
     check_public_root(problems, args.public_root)
     check_text_hygiene(problems)
-    check_webview_hashes(problems)
+    check_desktop_build_policy(problems)
 
     if not args.quick and not args.skip_sbom:
         run_gate(problems, "SBOM gate", [sys.executable, "scripts/sbom_gate.py", "--check", "docs/依赖清单.txt"])

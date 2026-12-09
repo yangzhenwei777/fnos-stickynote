@@ -21,7 +21,8 @@ import { useAuthStore } from '@/stores/auth'
 import {
   remoteLogin, remoteLoginTOTP, logoutDesktop, bootstrapNow,
   formatAuthError, validateLoginInput, hardReloadHome, forceFullResync,
-  syncNow, exportDiagnostics
+  syncNow, exportDiagnostics, fetchRuntimeStatus, resetRenderSafeMode,
+  checkForUpdates, openReleasePage
 } from '@/api/local/desktopApi'
 // ⭐ v21.220：状态取用权收归桌面状态仓库（组件只读不算）。
 // 见 desktopStatus.js 顶部的 213 实机归因与三条不变式。
@@ -38,6 +39,12 @@ export function useDesktopAccount () {
   const busy = ref('')
   // v21.196 O2：诊断包导出后的落盘路径（就地展示，便于用户直接去发）
   const diagPath = ref('')
+  // 方案 A：展示当前 WebView2 内核来源与渲染安全模式状态
+  const runtimeInfo = ref(null)
+  const runtimeSafeResetDone = ref(false)
+  // O7：手动检查 GitHub 最新 Release 状态（仅点击触发，绝不静默联网）
+  const updateInfo = ref(null)
+  const updateError = ref('')
 
   // ⭐ 状态来自仓库（响应式）。**不再自建 st/sched/refresh/退避链** ——
   // 213 实机证明「组件自己拉一次 + 依赖事件通知」这条路必然卡死在空态。
@@ -134,6 +141,129 @@ export function useDesktopAccount () {
     if (accounting.value) return 'half'
     return 'off'
   })
+
+  const runtimeSummary = computed(() => {
+    const info = runtimeInfo.value
+    if (!info) return ''
+    const ver = info.pinned
+      ? (info.version || info.webview2 || '版本未知')
+      : (info.webview2 || info.system_version || info.version || '版本未知')
+    const srcLabel = info.pinned ? `外挂兼容内核 ${ver}` : `系统 WebView2 ${ver}`
+    let modeLabel = '标准渲染'
+    if (info.safe_mode === 'safe_full') {
+      modeLabel = '安全渲染模式（已关闭 GPU 加速与代码完整性校验）'
+    } else if (info.safe_mode === 'safe_gpu') {
+      modeLabel = '安全渲染模式（已关闭 GPU 加速）'
+    }
+    return `${srcLabel} · ${modeLabel}`
+  })
+
+  const runtimeSafeModeActive = computed(() => {
+    const info = runtimeInfo.value
+    if (!info) return false
+    const active = info.safe_mode && info.safe_mode !== 'normal'
+    const preferred = info.preferred_mode && info.preferred_mode !== 'normal'
+    return Boolean(active || preferred)
+  })
+
+  async function loadRuntimeInfo () {
+    if (!IS_DESKTOP || typeof fetchRuntimeStatus !== 'function') return
+    try {
+      const res = await fetchRuntimeStatus()
+      if (res && typeof res === 'object') runtimeInfo.value = res
+    } catch { /* 只读展示，失败静默 */ }
+  }
+
+  function formatTimestamp (raw) {
+    const s = String(raw || '').trim()
+    if (!s) return ''
+    const d = new Date(s)
+    if (Number.isNaN(d.getTime())) return s
+    const pad = (n) => String(n).padStart(2, '0')
+    return `${d.getFullYear()}-${pad(d.getMonth() + 1)}-${pad(d.getDate())} ${pad(d.getHours())}:${pad(d.getMinutes())}`
+  }
+
+  function normUrl (u) {
+    return String(u || '').trim().replace(/\/+$/, '')
+  }
+
+  const deviceSummary = computed(() => {
+    const name = String(st.value.device_name || '').trim()
+    const id = String(st.value.device_id || '').trim()
+    const shortId = id ? id.slice(0, 8) : ''
+    if (name && shortId) return `${name} (${shortId})`
+    return name || shortId
+  })
+
+  const lastLoginText = computed(() => formatTimestamp(st.value.last_login_at))
+  const lastRevalidateText = computed(() => formatTimestamp(st.value.last_revalidate_at))
+
+  function formatTotpMatch (targetUser, targetServer) {
+    const at = formatTimestamp(st.value.last_totp_verified_at)
+    if (!at) return ''
+    const metaUser = String(st.value.last_totp_username || '').trim()
+    const metaServer = normUrl(st.value.last_totp_server_url)
+    if (metaUser && targetUser && metaUser !== targetUser) return ''
+    if (metaServer && targetServer && metaServer !== normUrl(targetServer)) return ''
+    const dev = String(st.value.last_totp_device_name || st.value.device_name || '').trim()
+    return dev ? `${at} · 设备 ${dev}` : at
+  }
+
+  // O8：当前已绑定账号对应的最近两步验证记录
+  const lastTotpText = computed(() => {
+    if (!loggedIn.value && !recoverable.value) return ''
+    return formatTotpMatch(String(st.value.username || '').trim(), st.value.server_url)
+  })
+
+  // O8：处于两步验证输入步骤时，展示该账号上次在本机验证的时间与设备，减少重复输码困惑
+  const totpStepLastText = computed(() => {
+    if (!totp.value.active) return ''
+    return formatTotpMatch(String(form.value.username || '').trim(), form.value.baseURL)
+  })
+
+  async function onCheckUpdates () {
+    busy.value = 'update'
+    updateError.value = ''
+    try {
+      const res = await withTimeout(checkForUpdates(), 15000, '检查更新')
+      updateInfo.value = res
+      if (res && res.has_update) {
+        message.info(`发现新版本 v${res.latest_version}（当前 v${res.current_version}）`)
+      } else if (res) {
+        message.success(`当前已是最新版本（v${res.current_version}）`)
+      }
+    } catch (e) {
+      updateInfo.value = null
+      const msg = String((e && e.message) || e || '检查更新失败')
+      updateError.value = msg
+      message.error(msg)
+    } finally {
+      busy.value = ''
+    }
+  }
+
+  async function onOpenReleasePage () {
+    const target = (updateInfo.value && updateInfo.value.release_url) || ''
+    try {
+      await openReleasePage(target)
+    } catch (e) {
+      message.error(String((e && e.message) || e || '打开下载页失败'))
+    }
+  }
+
+  async function onResetRenderSafeMode () {
+    busy.value = 'render-reset'
+    try {
+      await resetRenderSafeMode()
+      runtimeSafeResetDone.value = true
+      await loadRuntimeInfo()
+      message.success('已恢复标准渲染配置，重启应用后生效')
+    } catch (e) {
+      message.error(String((e && e.message) || e || '重置渲染模式失败'))
+    } finally {
+      busy.value = ''
+    }
+  }
 
   /**
    * 手动刷新 = 请求仓库立刻重取一轮（带退避重试）。
@@ -380,6 +510,7 @@ export function useDesktopAccount () {
     // 只会重演 213 事故（事件早于监听建立 → 永久丢失 → 卡死空态）。
     refresh()
     if (IS_DESKTOP) {
+      loadRuntimeInfo()
       pollPaused()
       stopPausedPoll = setInterval(pollPaused, 2000)
     }
@@ -399,7 +530,11 @@ export function useDesktopAccount () {
     urlCheck, urlCheckBlocked,
     online, recoverable, reloginRequired, retryInSec, retryInMin,
     stateLine, stateLevel,
+    runtimeSummary, runtimeSafeModeActive, runtimeSafeResetDone,
+    deviceSummary, lastLoginText, lastRevalidateText, lastTotpText, totpStepLastText,
+    updateInfo, updateError,
     refresh, onLogin, onVerifyTotp, cancelTotp,
-    onForceResync, onRetryNow, onLogout, onBootstrap, onExportDiagnostics
+    onForceResync, onRetryNow, onLogout, onBootstrap, onExportDiagnostics,
+    onResetRenderSafeMode, onCheckUpdates, onOpenReleasePage
   }
 }
