@@ -10,12 +10,13 @@ A multi-user rich-text note-taking app built for fnOS NAS. Writing, search, encr
 [![CI](https://github.com/yangzhenwei777/fnos-stickynote/actions/workflows/ci.yml/badge.svg)](https://github.com/yangzhenwei777/fnos-stickynote/actions/workflows/ci.yml)
 [![Docker Pulls](https://img.shields.io/docker/pulls/davyang/sticky-note)](https://hub.docker.com/r/davyang/sticky-note)
 [![License](https://img.shields.io/github/license/yangzhenwei777/fnos-stickynote)](LICENSE)
+[![Platform](https://img.shields.io/badge/platform-fnOS%20%7C%20Linux%20%7C%20Windows-1d5ec4)](#quick-start)
 
 English · [简体中文](README.md)
 
 [Features](#features) · [Screenshots](#screenshots) · [Quick Start](#quick-start) · [Security](#security-and-privacy) · [Architecture](#architecture)
 
-<img src="docs/images/pc-main.jpg" alt="Sticky note desktop UI" width="100%">
+<img src="docs/images/pc-main.jpg" alt="Sticky note 2.6.8 desktop UI" width="100%">
 
 </div>
 
@@ -29,31 +30,33 @@ English · [简体中文](README.md)
 - **Simple to deploy**: install the fpk from the fnOS App Center, run Docker, or start a single binary. No Redis, no message queue, no external database.
 - **Built for long-running NAS use**: Go + pure-Go SQLite, `CGO_ENABLED=0`, low idle footprint.
 
+> Maintained up to the **2.6.8 baseline**; see [Releases](https://github.com/yangzhenwei777/fnos-stickynote/releases) for published builds verified on fnOS hardware, the portable Windows client, and full regression suites.
+
 ## Features
 
 | Area | Capabilities |
 |---|---|
 | **Writing** | 25 formatting actions, task lists, tables, images, fonts and font sizes, text/background colors, format painter, alignment and indentation, slash commands, 3-second autosave |
-| **Reading** | Reading/edit modes, outline sidebar, pinned header, independently scrolling content and outline, pointer-based wheel routing |
+| **Reading** | Reading/edit modes, pinned header, outline sidebar, independently scrolling content and outline, pointer-based wheel routing, All-Notes folder ownership dot |
 | **Search** | SQLite FTS5 full-text index, LIKE fallback for short queries, `tag:` / `folder:` / `sort:` / `since:` / `until:` syntax |
 | **Organization** | Folder CRUD and reordering, folder access lock, trash with restore, attachment lifecycle |
 | **Security** | Per-note encryption, TOTP two-factor auth, security-question recovery, three-layer anti-brute-force, CAS conflict protection, XSS sanitization, CSP, global session revocation |
 | **History** | Snapshot before each save, 10-minute auto snapshots, read-only preview and one-click restore, count/days/size retention limits |
 | **Sharing** | Read-only public links, 1/7/30-day expiry, revocable, hashed tokens, global switch |
 | **Backup** | Scheduled WebDAV backup, encrypted `.snbak` archives, integrity checks, master-key export/import |
-| **Admin** | Disable/delete users, reset passwords, registration switch, per-user quotas, audit logs |
+| **Admin** | Disable/delete users, reset passwords, registration switch (closed by default after first admin), per-user quotas, audit logs |
 | **Clients** | Browser, PWA, responsive mobile, fnOS App / FN Connect, Windows offline client |
-| **Interop** | Markdown / HTML import, Markdown export, batch ZIP export, long-image PNG export |
-| **Experience** | Dark mode, dashboard, pagination, portable desktop build with bundled WebView2 |
+| **Interop** | Markdown / HTML / TXT import, Markdown export (base64-embedded images), batch ZIP export, long-image PNG export |
+| **Experience** | Adaptive dark mode, 3-second auto-hiding desktop scrollbars, dedicated mobile layout, portable desktop build with bundled WebView2 156 |
 
 ## Highlights
 
 ### Writing
 
-- 25 formatting actions: headings, bold, italic, underline, strikethrough, quotes, code blocks, ordered/unordered lists, task lists, text color, background color, fonts (8) and sizes (12–32px), format painter, clear formatting, alignment, 0–5 indentation, images, tables (7 operations), links, dividers, undo/redo.
+- 25 formatting actions: headings, bold, italic, underline, strikethrough, quotes, code blocks, ordered/unordered lists, task lists, text color, background color, fonts (8) and sizes (12–32px), format painter, clear formatting, alignment, 0–5 indentation, images, tables (7 row/column/table operations with persisted column widths), links, dividers, undo/redo. Code blocks explicitly lock monospace fonts.
 - Slash commands: type `/` at the start of a paragraph to insert blocks, filter by keyword, navigate with arrow keys, confirm with Enter, close with Esc.
-- Autosave after 3 seconds of inactivity, or `Ctrl+S`. Reading and editing modes are separate.
-- Markdown/HTML import with tables and task lists preserved; single-note Markdown export, batch ZIP export, and one-click long-image PNG export.
+- Autosave after 3 seconds of inactivity (serial queue with edit revision protection), or `Ctrl+S`. Reading and editing modes are separate; switching without edits does not bump timestamps.
+- Markdown/HTML/TXT import with tables and task lists preserved; single-note Markdown export (with images embedded as base64), batch ZIP export, and windowed long-image PNG export.
 
 ### Reading
 
@@ -62,23 +65,23 @@ The reading view uses a pinned header and two independently scrolling columns:
 - The title, edit/view toggle and more menu stay fixed while the body scrolls.
 - The body and outline scroll independently; the outline remains visible when the body reaches the end.
 - The wheel follows the pointer: over the body it scrolls the body, over the outline it scrolls the outline. A short outline or an outline at its boundary does not drag the body.
-- The outline scrollbar appears while scrolling and hides after 3 seconds, with a stable gutter to prevent text shifting.
-- The outline is built from h1–h3, appears with at least 2 headings, and is hidden on narrow screens and mobile.
+- Desktop note list, body and outline scrollbars appear while scrolling and hide after 3 seconds with a stable gutter; mobile hides scrollbars while keeping touch scrolling.
+- The outline is built from h1–h3, appears with at least 2 headings, and is hidden on narrow screens and mobile. Task list checkboxes can be toggled directly in reading mode.
 
 ### Organization
 
-- Folders with create, rename, delete and reorder; notes can be moved or copied between folders.
-- Folder access lock: password-gated hiding from note lists, search, trash, folder counts and exports; unlock lasts for the current session and re-locks on logout or session expiry. This is an access lock, not a second layer of content encryption.
-- Trash with restore; permanent deletion cascades to attachments and version history.
+- Folders with create, rename, delete and reorder; notes can be moved or copied between folders. Selecting a note in the All Notes view lights up a blue ownership dot next to its folder in the sidebar.
+- Folder access lock: password-gated hiding from all notes, search, trash, folder counts and exports; unlock lasts for the current session (HMAC-bound to user and session version) and re-locks on logout, password change or session expiry. This is an access lock, not a second layer of content encryption.
+- Trash with restore; permanent deletion cascades to attachments, version history and share links.
 - Attachments are validated by magic number, renamed with UUIDs, and managed through a staged → attached → orphan → delete_pending lifecycle with a 24-hour recovery window.
 
 ### Security
 
 - **Per-note encryption**: AES-256-GCM with PBKDF2 (600,000 iterations) and bcrypt; each note has its own salt/nonce. Ciphertext is stored; the server never stores plaintext or your note password.
 - **TOTP two-factor auth** with recovery codes, plus self-service password recovery via security questions.
-- **Anti-brute-force**: IP, username and account layers, persisted in memory and SQLite.
+- **Anti-brute-force**: IP, username and account layers, persisted in memory and SQLite; self-registration automatically defaults to closed once the first admin is created.
 - **CAS optimistic locking**: stale saves return 409 instead of silently overwriting another device's changes.
-- **Defense in depth**: bluemonday + DOMPurify sanitization, CSP, external images stripped, dual JWT with `token_version` global revocation.
+- **Defense in depth**: bluemonday + DOMPurify sanitization, CSP, external images stripped, plain-text list previews (eliminating `v-html` XSS), dual JWT with `token_version` global revocation.
 - **Backup security**: encrypted `.snbak` archives, per-file hashes, integrity verification before restore, encrypted WebDAV credentials, exportable master key.
 
 > Encrypted-note passwords cannot be recovered or reset by an admin. The folder access lock is a visibility lock, not content encryption; a forgotten folder password requires server-side intervention.
@@ -88,7 +91,7 @@ The reading view uses a pinned header and two independently scrolling columns:
 - A snapshot of the previous state is stored in the same transaction before each save; changed notes get automatic snapshots every 10 minutes with hash deduplication.
 - History supports read-only preview and one-click restore; the current state is snapshotted before restoring, so the restore itself can be undone.
 - Default retention: 50 versions per note / 180 days / 2GB total, configurable in System Settings. Setting the per-note count to 0 stops new history while keeping existing history.
-- Share links are read-only, valid for 1/7/30 days (default 7), and revocable. Tokens are returned once at creation and stored only as SHA-256 hashes. Public pages use `noindex` / `no-store`.
+- Share links (`/share?t=...`) are read-only, valid for 1/7/30 days (default 7), and revocable. Tokens are returned once at creation and stored only as SHA-256 hashes. Public pages use `noindex` / `no-store` and display only the title, content and updated time.
 - Encrypted notes cannot use history or share links.
 
 ### Backup and administration
@@ -99,20 +102,30 @@ The reading view uses a pinned header and two independently scrolling columns:
 
 ### Clients
 
-- **Browser / PWA**: responsive desktop and mobile layouts, installable, dark mode.
-- **fnOS**: fpk installation, fnOS App / FN Connect / browser access, TCP + unix socket dual listening for gateway forwarding.
-- **Windows desktop**: portable Wails client with local SQLite, offline-first reading and writing, incremental sync, a four-way conflict center, DPAPI-encrypted credentials, portable `.snbak` backup, and a bundled WebView2 runtime.
-- **Docker**: `davyang/sticky-note` for linux/amd64 and linux/arm64.
+- **Browser / PWA**: responsive desktop and mobile layouts, installable, adaptive dark mode.
+- **fnOS**: fpk installation, fnOS App / FN Connect / browser access, TCP + unix socket (`app.sock`) dual listening with two-stage orphan cleanup and self-healing across upgrades.
+- **Windows desktop**: portable Wails client with local SQLite, atomic transactional outbox writes, incremental sync and generational store swapping, a four-way conflict center, DPAPI-encrypted credentials, portable `.snbak` backup, and bundled WebView2 `156.0.4314.50` with atomic upgrade refresh.
+- **Docker**: `davyang/sticky-note` for `linux/amd64` and `linux/arm64`.
 
 ## Screenshots
 
-| Desktop · Reading | Desktop · Dark mode |
+| Desktop · Reading & outline | Desktop · Dark mode |
 |---|---|
 | ![Desktop reading view](docs/images/pc-main.jpg) | ![Dark mode](docs/images/pc-dark.jpg) |
-| **Desktop · Editor** | **Mobile · Note list** |
-| ![Rich-text editor](docs/images/pc-editor.jpg) | ![Mobile note list](docs/images/m-list.jpg) |
+| **Desktop · Editor & `/` slash menu** | **Desktop · Version history preview** |
+| ![Rich-text editor](docs/images/pc-editor.jpg) | ![Version history](docs/images/pc-history.jpg) |
 
-> Screenshots are from the 2.3.x UI. Features added in 2.4–2.6 (search syntax, slash commands, reading outline, version history, share links and the dual-scroll reading layout) are described above.
+**Login-free read-only share page**
+
+<img src="docs/images/pc-share.jpg" alt="Sticky note public share page" width="100%">
+
+**Mobile views (Note list · Reading view · Dark mode)**
+
+| Mobile · Note list | Mobile · Reading view | Mobile · Dark mode |
+|---|---|---|
+| ![Mobile note list](docs/images/m-list.jpg) | ![Mobile reading view](docs/images/m-note.jpg) | ![Mobile dark mode](docs/images/m-dark.jpg) |
+
+> Screenshots captured from **2.6.8**.
 
 ## Quick Start
 
@@ -120,8 +133,8 @@ The reading view uses a pinned header and two independently scrolling columns:
 
 1. Download the latest `StickyNote-<date>-<version>.fpk` from [Releases](https://github.com/yangzhenwei777/fnos-stickynote/releases) (x86/amd64).
 2. fnOS App Center → Manual install → upload the fpk.
-3. Set the port in the wizard (default `13389`); the JWT secret is generated and persisted automatically.
-4. Open the app and register the first account; it becomes admin automatically.
+3. Set the LAN port in the wizard (default `13389`; fnOS App / FN Connect use the local `app.sock` gateway); the JWT secret is generated and persisted automatically.
+4. Open the app and register the first account; it becomes admin automatically. Public self-registration is disabled by default afterward — add family accounts from Admin → Users or temporarily toggle registration in Settings.
 5. Enable TOTP in settings and set a separate password for sensitive notes.
 
 ### Docker
@@ -131,37 +144,37 @@ docker run -d --name sticky-note \
   -p 13389:13389 \
   -v sticky-note-data:/app/data \
   -e TZ=Asia/Shanghai \
-  davyang/sticky-note:latest
+  --restart unless-stopped \
+  davyang/sticky-note:2.6.8
 ```
 
-For production, pin a specific release tag instead of `latest`. Data lives in `/app/data` (SQLite, attachments and JWT secret); back up that directory. The container uses plain TCP mode; the fnOS unix-socket gateway is only used by the fpk deployment.
+For production, pin a specific release tag (such as `2.6.8`); `latest` is available for quick evaluation. Data lives in `/app/data` (SQLite, attachments and `.jwt_secret`); back up that directory. The container uses plain TCP mode; the fnOS unix-socket gateway is only used by the fpk deployment.
 
-### Standalone binary
+### Standalone binary / Build from source
+
+Requires Go 1.26.11+ and Node.js 22+; the desktop build also needs Wails CLI v2.16.0 and a Windows build environment.
 
 ```bash
-./sticky-note
-# http://localhost:13389
-# The first registered user becomes admin.
+make build          # builds release/<version>/sticky-note for current platform
+./release/2.6.8/sticky-note
+# http://localhost:13389 (the first registered user becomes admin)
 ```
 
-### Windows desktop
-
-1. Download `sticky-note-desktop-<version>-windows-amd64.zip` from [Releases](https://github.com/yangzhenwei777/fnos-stickynote/releases).
-2. Extract and run `sticky-note-desktop.exe`.
-3. Portable data lives in `sticky-note-data/` next to the exe; the bundled WebView2 runtime is extracted on first launch.
-4. Connect to a remote NAS or use the local offline workspace; changes sync incrementally when online.
-
-### Build from source
-
-Requires Go 1.26.10+ and Node.js 22+; the desktop build also needs Wails CLI v2.16.0 and a Windows build environment.
+Other targets:
 
 ```bash
-make build          # current platform
 make cross-compile  # Linux amd64/arm64, macOS amd64/arm64
 make build-fpk      # fnOS fpk package
 ```
 
-Build output goes to `release/<version>/`. The Windows portable build uses `desktop/scripts/build-desktop.ps1`.
+The Windows portable build uses `desktop/scripts/build-desktop.ps1`.
+
+### Windows desktop
+
+1. Download `sticky-note-desktop-<version>-windows-amd64.zip` and its `SHA256SUMS` from [Releases](https://github.com/yangzhenwei777/fnos-stickynote/releases).
+2. Extract and run `sticky-note-desktop.exe` (no installer or registry writes).
+3. Portable data lives in `sticky-note-data/` next to the exe (`portable.mode`); the bundled WebView2 runtime is extracted on first launch.
+4. Connect to a remote NAS or use the local offline workspace; changes sync incrementally when online.
 
 ### Environment variables
 
@@ -183,12 +196,12 @@ Build output goes to `release/<version>/`. The Windows portable build uses `desk
 | Authentication | bcrypt password hashing; dual JWT; TOTP; recovery codes; security-question recovery |
 | Sessions | `token_version` global revocation on password change, logout or user disable |
 | Content | Per-note AES-256-GCM; ciphertext at rest; server never stores note passwords |
-| Input | Server and client XSS sanitization; CSP; external images stripped; tiered request-body limits |
-| Access | Per-user isolation; folder access lock; expiring and revocable share links; `noindex` public pages |
+| Input | Server and client XSS sanitization; CSP; external images stripped; tiered request-body limits (100MB note / 120MB HTTP body cap) |
+| Access | Per-user isolation; folder access lock enforced across all exits; expiring and revocable share links; `noindex` public pages |
 | Brute force | IP / username / account rate limits, persisted in memory and SQLite |
 | Attachments | Magic-number validation; UUID names; lifecycle state machine; grace-period recovery |
 | Backup | Encrypted `.snbak`; per-file hashes; integrity check before restore; encrypted credentials |
-| Dependencies | Pinned builds and CI; govulncheck / npm audit baseline diff; SBOM delivery |
+| Dependencies | Pinned builds and CI; govulncheck / npm audit baseline diff (`npm audit` 0 vulnerabilities in 2.6.8); SBOM delivery |
 
 The project has completed four rounds of independent third-party security auditing and maintains a vulnerability baseline for known findings. Security-sensitive paths are fail-closed: invalid states, corrupt backups and untrusted attachments are rejected rather than allowed.
 
@@ -197,36 +210,35 @@ The project has completed four rounds of independent third-party security auditi
 ```mermaid
 flowchart LR
   B[Browser / PWA] -->|HTTP :13389| S[Go server]
-  F[fnOS App / FN Connect] -->|fnOS gateway / unix socket| S
+  F[fnOS App / FN Connect] -->|fnOS gateway / app.sock| S
   D[Windows desktop] -->|local SQLite + incremental sync| S
-  S --> DB[(SQLite WAL)]
+  S --> DB[(SQLite WAL + FTS5)]
   S --> U[Attachment storage]
-  S --> W[WebDAV backup]
+  S --> W[WebDAV encrypted backup]
 ```
 
 | Layer | Technology |
 |---|---|
-| Backend | Go 1.26.10, Gin 1.10.1, SQLite (modernc.org/sqlite, pure Go, no CGO), single binary |
-| Frontend | Vue 3.5, Vite 8.2.1 (rolldown), Element Plus 2.8, Tiptap 3.31, Pinia |
-| Desktop | Wails v2.16.0, local SQLite, bundled WebView2 156 |
+| Backend | Go 1.26.11, Gin 1.10.1, SQLite (modernc.org/sqlite, pure Go, no CGO), single binary |
+| Frontend | Vue 3.5, Vite 8.3.4 (rolldown), Element Plus 2.8, Tiptap 3.31, Pinia |
+| Desktop | Wails v2.16.0, local SQLite, bundled WebView2 156.0.4314.50 |
 | Packaging | fnpack 1.2.3, multi-arch Docker (amd64 / arm64) |
 | Testing | Go test (race), Vitest, Playwright E2E, smoke / migration / edge scripts, VM regression |
 
 ## Quality
 
-Recent full regression (2.6.3):
+Latest baseline verification (2.6.8, 2026-12-01):
 
 | Gate | Result |
 |---|---|
-| Frontend unit tests | Vitest 513 / 513 (61 files) |
-| End-to-end | Playwright E2E 142 passed + 1 skipped |
-| Smoke / migration / edge | 460 / 460, 25 / 25, 28 / 28 |
-| Go tests | server 18 packages + desktop 7 packages green; gofmt / vet clean |
-| VM regression | three suites 462 / 28 / 25; UI walkthrough 17 / 17 |
-| Desktop release gate | exe version, WebView2 runtime and icon assertions GREEN |
-| Dependencies | Go 74 modules / npm 42 direct dependencies; no new dependencies |
+| Go tests | server 19 / 19 packages + desktop 7 / 7 packages green (CI runs `-race` and coverage gates); gofmt / vet clean |
+| Frontend unit tests | Vitest 533 / 533 (63 files); ESLint 0 · Stylelint 0 |
+| Integration suites | Smoke 460 / 460, migration 25 / 25, edge 28 / 28 |
+| Real-device fnOS check | Data-preserving upgrade, `app.sock` gateway + TCP `:13389` dual listeners, stop/start and orphan cleanup verified |
+| Desktop release gate | `exe -version=2.6.8`, pinned WebView2 156.0.4314.50, brand icons and zero-TCP-listener checks GREEN |
+| Dependencies | Go 74 modules / npm 44 direct dependencies; live `npm audit` 0 vulnerabilities |
 
-CI also runs `go test -race`, coverage gates, zero-warning ESLint, govulncheck / npm audit baseline diff, secret scanning, VERSION/manifest consistency checks, and fpk structure/version assertions.
+CI also runs `go test -race`, 11-package coverage gates, zero-warning ESLint & Stylelint, govulncheck / npm audit baseline diff, Playwright E2E, secret scanning, VERSION/manifest consistency checks, and fpk structure/version assertions.
 
 ## Design boundaries
 
@@ -263,7 +275,7 @@ Issues and pull requests are welcome. Before submitting:
 
 This project is licensed under the **GNU Affero General Public License v3.0 or later (AGPL-3.0-or-later)**. See [LICENSE](LICENSE) and [NOTICE](NOTICE).
 
-> Historical note: releases up to and including v2.6.3 remain available under the MIT License. The `main` branch from this commit onward, and future releases, are licensed under AGPL-3.0-or-later. Previously distributed copies, images, and packages are unaffected.
+> Historical note: releases up to and including v2.6.3 remain available under the MIT License. The `main` branch from the relicense commit onward, and future releases, are licensed under AGPL-3.0-or-later. Previously distributed copies, images, and packages are unaffected.
 
 ---
 

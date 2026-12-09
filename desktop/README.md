@@ -4,7 +4,7 @@ Windows 离线客户端，基于 Wails v2 + Vue 3 + 本地 SQLite。桌面端通
 
 ## 前置要求
 
-- Go 1.26.10+
+- Go 1.26.11+
 - Node.js 22+
 - Wails CLI v2.16.0
 - Windows 10/11
