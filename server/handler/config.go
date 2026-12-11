@@ -57,6 +57,9 @@ func UpdateConfig(c *gin.Context) {
 	if isHistoryConfigKey(key) {
 		model.NotifyHistoryConfigChanged()
 	}
+	if key == "admin_log_retention_days" {
+		model.NotifyAdminLogConfigChanged()
+	}
 
 	logger.AuditEvent("config_update", c.GetString("username"), c.ClientIP(), "success", key+" = "+val)
 	model.LogAdminAction(c.GetInt64("userID"), c.GetString("username"), "修改配置", key, "", c.ClientIP())
@@ -80,17 +83,18 @@ func GetPublicConfig(c *gin.Context) {
 // v21.68 P2-05：移除 allow_external_images（外链图片功能已废弃，产品方向为永久关闭）。
 func isConfigKeyAllowed(key string) bool {
 	allowed := map[string]bool{
-		"cors_origins":            true,
-		"max_notes_per_user":      true,
-		"max_storage_mb_per_user": true,
-		"max_note_content_kb":     true,
-		"trash_retention_days":    true,
-		"allow_register":          true, // 注册开关（v20.8 曾误写 register_enabled 幽灵键导致开关失效）
-		"share_enabled":           true, // 分享链接总开关（true/false，默认 true）
-		"site_title":              true, // 应用标题；本就是 /public-config 下发的展示型配置，无敏感面
-		"history_max_per_note":    true, // 每篇历史保留份数（0=停止生成新历史）
-		"history_retention_days":  true, // 历史保留天数
-		"history_max_total_mb":    true, // 历史全库总容量上限（MB）
+		"cors_origins":             true,
+		"max_notes_per_user":       true,
+		"max_storage_mb_per_user":  true,
+		"max_note_content_kb":      true,
+		"trash_retention_days":     true,
+		"allow_register":           true, // 注册开关（v20.8 曾误写 register_enabled 幽灵键导致开关失效）
+		"share_enabled":            true, // 分享链接总开关（true/false，默认 true）
+		"site_title":               true, // 应用标题；本就是 /public-config 下发的展示型配置，无敏感面
+		"history_max_per_note":     true, // 每篇历史保留份数（0=停止生成新历史）
+		"history_retention_days":   true, // 历史保留天数
+		"history_max_total_mb":     true, // 历史全库总容量上限（MB）
+		"admin_log_retention_days": true, // 操作日志保存期限（天，0=永久保留）
 	}
 	return allowed[key]
 }
@@ -149,6 +153,11 @@ func validateConfigValue(key, value string) error {
 		n, err := strconv.Atoi(v)
 		if err != nil || n < 64 || n > 102400 {
 			return fmt.Errorf("history_max_total_mb 必须是 64~102400 的整数")
+		}
+	case "admin_log_retention_days":
+		n, err := strconv.Atoi(v)
+		if err != nil || n < 0 || n > 3650 {
+			return fmt.Errorf("admin_log_retention_days 必须是 0~3650 的整数（0=永久保留）")
 		}
 	case "site_title":
 		// F-6：应用标题校验。空标题会让页头/登录页标题塌陷；超长破坏布局；

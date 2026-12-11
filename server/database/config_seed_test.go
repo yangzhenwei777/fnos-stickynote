@@ -34,12 +34,14 @@ func TestEnsureHistoryConfigsDefaults(t *testing.T) {
 	t.Setenv("HISTORY_MAX_PER_NOTE", "")
 	t.Setenv("HISTORY_RETENTION_DAYS", "")
 	t.Setenv("HISTORY_MAX_TOTAL_MB", "")
+	t.Setenv("ADMIN_LOG_RETENTION_DAYS", "")
 	setupConfigSeedDB(t)
 
 	for key, want := range map[string]string{
-		"history_max_per_note":   "50",
-		"history_retention_days": "180",
-		"history_max_total_mb":   "2048",
+		"history_max_per_note":     "50",
+		"history_retention_days":   "180",
+		"history_max_total_mb":     "2048",
+		"admin_log_retention_days": "180",
 	} {
 		if got := configValueForTest(t, key); got != want {
 			t.Errorf("%s=%q want %q", key, got, want)
@@ -51,12 +53,14 @@ func TestEnsureHistoryConfigsEnvSeed(t *testing.T) {
 	t.Setenv("HISTORY_MAX_PER_NOTE", "20")
 	t.Setenv("HISTORY_RETENTION_DAYS", "90")
 	t.Setenv("HISTORY_MAX_TOTAL_MB", "512")
+	t.Setenv("ADMIN_LOG_RETENTION_DAYS", "45")
 	setupConfigSeedDB(t)
 
 	for key, want := range map[string]string{
-		"history_max_per_note":   "20",
-		"history_retention_days": "90",
-		"history_max_total_mb":   "512",
+		"history_max_per_note":     "20",
+		"history_retention_days":   "90",
+		"history_max_total_mb":     "512",
+		"admin_log_retention_days": "45",
 	} {
 		if got := configValueForTest(t, key); got != want {
 			t.Errorf("%s=%q want %q", key, got, want)

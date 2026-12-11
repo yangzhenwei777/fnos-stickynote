@@ -62,6 +62,25 @@
       <el-button @click="resetFilter">
         重置
       </el-button>
+      <el-popconfirm
+        title="确定清除全部历史操作日志吗？清除后将仅保留一条清除记录，此操作不可恢复。"
+        confirm-button-text="清除日志"
+        cancel-button-text="取消"
+        cancel-button-type="default"
+        confirm-button-type="danger"
+        @confirm="handleClearLogs"
+      >
+        <template #reference>
+          <el-button
+            type="danger"
+            :icon="DeleteFilled"
+            :loading="clearing"
+            :disabled="total === 0"
+          >
+            清除日志
+          </el-button>
+        </template>
+      </el-popconfirm>
     </div>
 
     <el-table
@@ -119,11 +138,13 @@
 
 <script setup>
 import { ref, onMounted } from 'vue'
+import { DeleteFilled } from '@element-plus/icons-vue'
 import api from '@/api/request'
 import { message } from '@/utils/message'
 
 const logs = ref([])
 const loading = ref(false)
+const clearing = ref(false)
 const page = ref(1)
 const pageSize = ref(20)
 const total = ref(0)
@@ -168,6 +189,21 @@ function resetFilter() {
   doSearch()
 }
 
+async function handleClearLogs() {
+  clearing.value = true
+  try {
+    const { data } = await api.delete('/logs')
+    const count = data?.deleted ?? 0
+    message.success(count > 0 ? `已清除 ${count} 条操作日志` : '操作日志已清除')
+    page.value = 1
+    await loadLogs()
+  } catch (e) {
+    message.errorOnce(e.response?.data?.error || '清除日志失败，请重试')
+  } finally {
+    clearing.value = false
+  }
+}
+
 onMounted(() => loadLogs())
 </script>
 
@@ -197,6 +233,10 @@ onMounted(() => loadLogs())
   gap: 12px;
   margin-bottom: 16px;
   flex-wrap: wrap;
+}
+.filter-bar :deep(.el-button + .el-button),
+.filter-bar :deep(.el-button) {
+  margin-left: 0;
 }
 .pagination-container {
   margin-top: 20px;

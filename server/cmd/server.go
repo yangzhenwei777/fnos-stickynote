@@ -202,6 +202,11 @@ func StartServer(port int, dataDir, webDir, uploadDir, shareDirs, socketPath str
 			} else if n > 0 {
 				logger.Info("CleanupNoteHistory (startup): removed %d", n)
 			}
+			if n, err := model.CleanupExpiredAdminLogsWithConfig(); err != nil {
+				logger.Error("CleanupExpiredAdminLogs (startup): %v", err)
+			} else if n > 0 {
+				logger.Info("CleanupExpiredAdminLogs (startup): removed %d", n)
+			}
 		})
 		snapTicker := time.NewTicker(10 * time.Minute)
 		defer snapTicker.Stop()
@@ -213,6 +218,15 @@ func StartServer(port int, dataDir, webDir, uploadDir, shareDirs, socketPath str
 					logger.Error("CleanupNoteHistory (%s): %v", reason, err)
 				} else if n > 0 {
 					logger.Info("CleanupNoteHistory (%s): removed %d", reason, n)
+				}
+			})
+		}
+		runAdminLogCleanup := func(reason string) {
+			runWithRestoreGuard(func() {
+				if n, err := model.CleanupExpiredAdminLogsWithConfig(); err != nil {
+					logger.Error("CleanupExpiredAdminLogs (%s): %v", reason, err)
+				} else if n > 0 {
+					logger.Info("CleanupExpiredAdminLogs (%s): removed %d", reason, n)
 				}
 			})
 		}
@@ -233,8 +247,11 @@ func StartServer(port int, dataDir, webDir, uploadDir, shareDirs, socketPath str
 				})
 			case <-cleanTicker.C:
 				runCleanup("daily")
+				runAdminLogCleanup("daily")
 			case <-model.HistoryCleanupSignal():
 				runCleanup("config change")
+			case <-model.AdminLogCleanupSignal():
+				runAdminLogCleanup("config change")
 			}
 		}
 	}()

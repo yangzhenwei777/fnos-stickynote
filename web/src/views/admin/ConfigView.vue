@@ -194,22 +194,34 @@ function formatValue(config) {
     const n = parseInt(config.value, 10)
     return Number.isFinite(n) ? `${n} MB` : config.value
   }
+  if (config.key === 'admin_log_retention_days') {
+    const n = parseInt(config.value, 10)
+    if (!Number.isFinite(n)) return config.value
+    return n === 0 ? '永久保留' : `${n} 天`
+  }
   return config.value
 }
 
 function isHistoryNumericKey(key) {
-  return ['history_max_per_note', 'history_retention_days', 'history_max_total_mb'].includes(key)
+  return [
+    'history_max_per_note',
+    'history_retention_days',
+    'history_max_total_mb',
+    'admin_log_retention_days',
+  ].includes(key)
 }
 
 function historyInputMin(key) {
   if (key === 'history_max_per_note') return 0
   if (key === 'history_retention_days') return 1
+  if (key === 'admin_log_retention_days') return 0
   return 64
 }
 
 function historyInputMax(key) {
   if (key === 'history_max_per_note') return 1000
   if (key === 'history_retention_days') return 3650
+  if (key === 'admin_log_retention_days') return 3650
   return 102400
 }
 

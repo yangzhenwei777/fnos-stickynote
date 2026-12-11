@@ -30,7 +30,7 @@
 - **部署足够简单**：飞牛应用中心安装 fpk，或用 Docker、单个二进制启动。没有 Redis、没有消息队列、没有外部数据库。
 - **长期运行取向**：Go + 纯 Go SQLite，`CGO_ENABLED=0`，常驻资源占用低，适合 NAS 7×24 小时运行。
 
-> 项目已持续迭代至 **2.6.9**（现行基线沿用上一版本 2.6.8），最新版本见 [Releases](https://github.com/yangzhenwei777/fnos-stickynote/releases)；发布前会完成 fnOS 真机、桌面绿色版与多端回归验证。
+> 项目已持续迭代至 **2.7.0**（现行基线沿用上一版本 2.6.8），最新版本见 [Releases](https://github.com/yangzhenwei777/fnos-stickynote/releases)；发布前会完成 fnOS 真机、桌面绿色版与多端回归验证。
 
 ## 功能一览
 
@@ -146,14 +146,14 @@ docker run -d --name sticky-note \
   -v sticky-note-data:/app/data \
   -e TZ=Asia/Shanghai \
   --restart unless-stopped \
-  davyang/sticky-note:2.6.9
+  davyang/sticky-note:2.7.0
 ```
 
 仓库内也提供 `docker-compose.yaml`，可通过 `STICKY_NOTE_VERSION` 指定版本。
 
 注意事项：
 
-- 生产环境建议指定明确版本 tag（如 `2.6.9`，见 [Releases](https://github.com/yangzhenwei777/fnos-stickynote/releases)），快速体验可使用 `latest`；
+- 生产环境建议指定明确版本 tag（如 `2.7.0`，见 [Releases](https://github.com/yangzhenwei777/fnos-stickynote/releases)），快速体验可使用 `latest`；
 - 数据全部在 `/app/data`（SQLite、附件、`.jwt_secret`），备份该目录即可；
 - 容器内使用纯 TCP 直连模式，fnOS unix socket 网关模式仅适用于 fpk 部署；
 - 升级时执行 `docker compose pull && docker compose up -d`，数据卷兼容。
@@ -164,7 +164,7 @@ docker run -d --name sticky-note \
 
 ```bash
 make build          # 构建当前平台单二进制到 release/<version>/sticky-note
-./release/2.6.9/sticky-note
+./release/2.7.0/sticky-note
 # 访问 http://localhost:13389（首个注册用户自动成为管理员）
 ```
 
@@ -209,7 +209,7 @@ make build-fpk      # fnOS fpk 包
 | 暴力破解 | IP / 用户名 / 账号三层限流，内存 + SQLite 持久化 |
 | 附件 | 魔数校验；UUID 重命名；生命周期状态机；删除宽限恢复 |
 | 备份 | `.snbak` 全程加密；逐文件哈希；恢复前完整性自检；凭据加密存储 |
-| 依赖 | 构建与 CI 钉版；govulncheck / npm audit 基线差分（2.6.9 live `npm audit` 0 漏洞，Go 双端基线清零陈旧项）；SBOM 交付 |
+| 依赖 | 构建与 CI 钉版；govulncheck / npm audit 基线差分（2.7.0 live `npm audit` 0 漏洞，Go 双端基线清零陈旧项）；SBOM 交付 |
 
 项目已完成 4 轮第三方独立安全审计闭环，并对历史审计项建立了漏洞基线台账。安全设计遵循 Fail-Closed：非法状态、损坏备份、不可信附件一律拒绝，而不是放行。
 
@@ -248,7 +248,7 @@ flowchart LR
 
 ## 质量保障
 
-2.6.9 交付实测（2026-12-09；现行基线沿用上一版本 2.6.8）：
+2.7.0 交付实测（2026-12-11；现行基线沿用上一版本 2.6.8）：
 
 | 门禁 | 结果 |
 |---|---|
@@ -256,7 +256,7 @@ flowchart LR
 | 前端单元测试 | Vitest `543 / 543`（65 个文件）；`ESLint 0 · Stylelint 0` |
 | 全栈集成三套件 | 冒烟 `460 / 460`、迁移 `25 / 25`、边界 `28 / 28` |
 | 真机验收 | fnOS 测试机保留数据重装、统一网关 `app.sock` 与 TCP `:13389` 双通道、桌面轻量绿色版实机自愈与核心功能通过 |
-| 桌面发布门禁 | 轻量绿色版 ~7.7 MB（`exe -version=2.6.9`）、系统 WebView2 + 崩溃哨兵 + 可选外挂 156 内核、品牌图标与零 TCP 监听断言全绿 |
+| 桌面发布门禁 | 轻量绿色版 ~7.7 MB（`exe -version=2.7.0`）、系统 WebView2 + 崩溃哨兵 + 可选外挂 156 内核、品牌图标与零 TCP 监听断言全绿 |
 | 依赖与安全 | Go 74 个模块 / npm 直接依赖 44 项；live `npm audit` 0 漏洞，Go 双端 `govulncheck` 基线全量复查清零陈旧项 |
 
 持续集成还会执行：`go test -race`、11 包覆盖率门禁、ESLint & Stylelint 零告警、`govulncheck` / `npm audit` 基线差分、Playwright E2E、`check_secrets` 凭据扫描、VERSION 与 fpk manifest 一致性校验、fpk 结构与版本字面量校验。

@@ -1,11 +1,75 @@
 package model
 
 import (
+	"fmt"
+	"sync"
 	"time"
 
 	"stickynote/database"
 	"stickynote/logger"
 )
+
+const DefaultAdminLogRetentionDays = 180
+
+var (
+	adminLogCleanupSignal = make(chan struct{}, 1)
+	adminLogCleanupMu     sync.Mutex
+)
+
+// NotifyAdminLogConfigChanged 非阻塞通知清理协程：操作日志保存期限变更后立即按新值收敛。
+func NotifyAdminLogConfigChanged() {
+	select {
+	case adminLogCleanupSignal <- struct{}{}:
+	default:
+	}
+}
+
+// AdminLogCleanupSignal 供服务端清理协程监听操作日志保存期限变更。
+func AdminLogCleanupSignal() <-chan struct{} {
+	return adminLogCleanupSignal
+}
+
+// GetAdminLogRetentionDays 读取操作日志保存期限（天，0=永久保留，默认 180）。
+func GetAdminLogRetentionDays() int {
+	return configInt("admin_log_retention_days", DefaultAdminLogRetentionDays, 0, 3650)
+}
+
+// CleanupExpiredAdminLogs 按天数清理过期操作日志（days<=0 时永久保留、不清理）。
+func CleanupExpiredAdminLogs(days int) (int64, error) {
+	if days <= 0 {
+		return 0, nil
+	}
+	adminLogCleanupMu.Lock()
+	defer adminLogCleanupMu.Unlock()
+
+	res, err := database.DB.Exec(
+		"DELETE FROM admin_logs WHERE created_at < datetime('now', 'localtime', ?)",
+		fmt.Sprintf("-%d days", days),
+	)
+	if err != nil {
+		return 0, err
+	}
+	n, _ := res.RowsAffected()
+	return n, nil
+}
+
+// CleanupExpiredAdminLogsWithConfig 按当前系统配置清理过期操作日志。
+func CleanupExpiredAdminLogsWithConfig() (int64, error) {
+	return CleanupExpiredAdminLogs(GetAdminLogRetentionDays())
+}
+
+// ClearAdminLogs 清空全部操作日志并返回删除条数。
+func ClearAdminLogs() (int64, error) {
+	adminLogCleanupMu.Lock()
+	defer adminLogCleanupMu.Unlock()
+
+	res, err := database.DB.Exec("DELETE FROM admin_logs")
+	if err != nil {
+		return 0, err
+	}
+	n, _ := res.RowsAffected()
+	return n, nil
+}
 
 // AdminLog 管理员操作日志
 type AdminLog struct {

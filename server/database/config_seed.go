@@ -23,6 +23,7 @@ var configDescriptions = map[string]string{
 	"history_max_per_note":     "每篇笔记保留的历史版本份数（默认 50；范围 0~1000；0=停止生成新历史，已有历史保留）",
 	"history_retention_days":   "历史版本保留天数（默认 180；范围 1~3650）",
 	"history_max_total_mb":     "历史版本全库总容量上限（MB，默认 2048；范围 64~102400；按文本内容估算）",
+	"admin_log_retention_days": "操作日志保存期限（天，默认 180；范围 0~3650；0=永久保留）",
 	"uploads_backfilled":       "系统内部标记：uploads 存量回填与孤儿清理已完成",
 	"note_uploads_backfilled":  "系统内部标记：note_uploads 存量回填已完成",
 	"note_uploads_fk_added":    "系统内部标记：note_uploads 外键约束已添加",
@@ -56,6 +57,19 @@ func ensureHistoryConfigs() error {
 		); err != nil {
 			return fmt.Errorf("ensure config %s: %w", item.key, err)
 		}
+	}
+	return nil
+}
+
+// ensureAdminLogConfig 幂等补入操作日志保存期限配置。
+// 环境变量仅在键首次创建时作为初始值，之后以系统配置页/数据库为准。
+func ensureAdminLogConfig() error {
+	value := envIntOr("ADMIN_LOG_RETENTION_DAYS", "180", 0, 3650)
+	if _, err := DB.Exec(
+		"INSERT OR IGNORE INTO configs (key, value, description) VALUES (?, ?, ?)",
+		"admin_log_retention_days", value, ConfigDescription("admin_log_retention_days"),
+	); err != nil {
+		return fmt.Errorf("ensure config admin_log_retention_days: %w", err)
 	}
 	return nil
 }

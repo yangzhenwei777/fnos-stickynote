@@ -30,7 +30,7 @@ English · [简体中文](README.md)
 - **Simple to deploy**: install the fpk from the fnOS App Center, run Docker, or start a single binary. No Redis, no message queue, no external database.
 - **Built for long-running NAS use**: Go + pure-Go SQLite, `CGO_ENABLED=0`, low idle footprint.
 
-> Maintained up to **2.6.9** (previous baseline 2.6.8); see [Releases](https://github.com/yangzhenwei777/fnos-stickynote/releases) for published builds verified on fnOS hardware, the slim portable Windows client, and full regression suites.
+> Maintained up to **2.7.0** (previous baseline 2.6.8); see [Releases](https://github.com/yangzhenwei777/fnos-stickynote/releases) for published builds verified on fnOS hardware, the slim portable Windows client, and full regression suites.
 
 ## Features
 
@@ -145,10 +145,10 @@ docker run -d --name sticky-note \
   -v sticky-note-data:/app/data \
   -e TZ=Asia/Shanghai \
   --restart unless-stopped \
-  davyang/sticky-note:2.6.9
+  davyang/sticky-note:2.7.0
 ```
 
-For production, pin a specific release tag (such as `2.6.9`); `latest` is available for quick evaluation. Data lives in `/app/data` (SQLite, attachments and `.jwt_secret`); back up that directory. The container uses plain TCP mode; the fnOS unix-socket gateway is only used by the fpk deployment.
+For production, pin a specific release tag (such as `2.7.0`); `latest` is available for quick evaluation. Data lives in `/app/data` (SQLite, attachments and `.jwt_secret`); back up that directory. The container uses plain TCP mode; the fnOS unix-socket gateway is only used by the fpk deployment.
 
 ### Standalone binary / Build from source
 
@@ -156,7 +156,7 @@ Requires Go 1.26.11+ and Node.js 22+; the desktop build also needs Wails CLI v2.
 
 ```bash
 make build          # builds release/<version>/sticky-note for current platform
-./release/2.6.9/sticky-note
+./release/2.7.0/sticky-note
 # http://localhost:13389 (the first registered user becomes admin)
 ```
 
@@ -201,7 +201,7 @@ The Windows portable build uses `desktop/scripts/build-desktop.ps1`.
 | Brute force | IP / username / account rate limits, persisted in memory and SQLite |
 | Attachments | Magic-number validation; UUID names; lifecycle state machine; grace-period recovery |
 | Backup | Encrypted `.snbak`; per-file hashes; integrity check before restore; encrypted credentials |
-| Dependencies | Pinned builds and CI; govulncheck / npm audit baseline diff (`npm audit` 0 vulnerabilities in 2.6.9; Go `govulncheck` baselines refreshed); SBOM delivery |
+| Dependencies | Pinned builds and CI; govulncheck / npm audit baseline diff (`npm audit` 0 vulnerabilities in 2.7.0; Go `govulncheck` baselines refreshed); SBOM delivery |
 
 The project has completed four rounds of independent third-party security auditing and maintains a vulnerability baseline for known findings. Security-sensitive paths are fail-closed: invalid states, corrupt backups and untrusted attachments are rejected rather than allowed.
 
@@ -227,7 +227,7 @@ flowchart LR
 
 ## Quality
 
-Latest release verification (2.6.9, 2026-12-09; previous baseline 2.6.8):
+Latest release verification (2.7.0, 2026-12-11; previous baseline 2.6.8):
 
 | Gate | Result |
 |---|---|
@@ -235,7 +235,7 @@ Latest release verification (2.6.9, 2026-12-09; previous baseline 2.6.8):
 | Frontend unit tests | Vitest 543 / 543 (65 files); ESLint 0 · Stylelint 0 |
 | Integration suites | Smoke 460 / 460, migration 25 / 25, edge 28 / 28 |
 | Real-device check | fnOS install/gateway/TCP dual listeners and Windows slim desktop client verified |
-| Desktop release gate | Slim portable zip ~7.7 MB (`exe -version=2.6.9`), system WebView2 + startup crash guard + optional external 156 runtime pack, brand icons and zero-TCP-listener checks GREEN |
+| Desktop release gate | Slim portable zip ~7.7 MB (`exe -version=2.7.0`), system WebView2 + startup crash guard + optional external 156 runtime pack, brand icons and zero-TCP-listener checks GREEN |
 | Dependencies | Go 74 modules / npm 44 direct dependencies; live `npm audit` 0 vulnerabilities, Go `govulncheck` baselines refreshed |
 
 CI also runs `go test -race`, 11-package coverage gates, zero-warning ESLint & Stylelint, govulncheck / npm audit baseline diff, Playwright E2E, secret scanning, VERSION/manifest consistency checks, and fpk structure/version assertions.

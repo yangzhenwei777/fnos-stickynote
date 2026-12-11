@@ -764,6 +764,9 @@ func ensureSchema() error {
 		if err := ensureHistoryConfigs(); err != nil {
 			return fmt.Errorf("failed to ensure history configs: %w", err)
 		}
+		if err := ensureAdminLogConfig(); err != nil {
+			return fmt.Errorf("failed to ensure admin log config: %w", err)
+		}
 		if err := refreshConfigDescriptions(); err != nil {
 			return fmt.Errorf("failed to refresh config descriptions: %w", err)
 		}

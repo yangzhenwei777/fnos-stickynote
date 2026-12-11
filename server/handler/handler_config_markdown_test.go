@@ -107,7 +107,7 @@ func TestConfigHandlers(t *testing.T) {
 }
 
 func TestIsConfigKeyAllowed(t *testing.T) {
-	allowed := []string{"cors_origins", "max_notes_per_user", "max_storage_mb_per_user", "max_note_content_kb", "trash_retention_days", "allow_register", "site_title", "share_enabled", "history_max_per_note", "history_retention_days", "history_max_total_mb"}
+	allowed := []string{"cors_origins", "max_notes_per_user", "max_storage_mb_per_user", "max_note_content_kb", "trash_retention_days", "allow_register", "site_title", "share_enabled", "history_max_per_note", "history_retention_days", "history_max_total_mb", "admin_log_retention_days"}
 	blocked := []string{"evil", "register_enabled", "allow_external_images", ""}
 	for _, k := range allowed {
 		if !isConfigKeyAllowed(k) {
@@ -123,26 +123,38 @@ func TestIsConfigKeyAllowed(t *testing.T) {
 
 func TestValidateConfigValue(t *testing.T) {
 	valid := map[string]string{
-		"max_notes_per_user":      "0",
-		"max_storage_mb_per_user": "1024",
-		"max_note_content_kb":     "100",
-		"trash_retention_days":    "30",
-		"allow_register":          "true",
-		"site_title":              "我的便签",
-		"history_max_per_note":    "0",
-		"history_retention_days":  "180",
-		"history_max_total_mb":    "2048",
+		"max_notes_per_user":       "0",
+		"max_storage_mb_per_user":  "1024",
+		"max_note_content_kb":      "100",
+		"trash_retention_days":     "30",
+		"allow_register":           "true",
+		"site_title":               "我的便签",
+		"history_max_per_note":     "0",
+		"history_retention_days":   "180",
+		"history_max_total_mb":     "2048",
+		"admin_log_retention_days": "180",
 	}
 	invalid := map[string]string{
-		"max_notes_per_user":      "-1",
-		"max_storage_mb_per_user": "abc",
-		"max_note_content_kb":     "2000000",
-		"trash_retention_days":    "-3",
-		"allow_register":          "yes",
-		"site_title":              "一二三四五六七八九十一二三四五六七八九十一二三四五六七八九十一二三四五六七八九十一二三四五六七八九十一二三四五六七八九十", // 60 字，超过 50 字上限
-		"history_max_per_note":    "1001",
-		"history_retention_days":  "0",
-		"history_max_total_mb":    "63",
+		"max_notes_per_user":       "-1",
+		"max_storage_mb_per_user":  "abc",
+		"max_note_content_kb":      "2000000",
+		"trash_retention_days":     "-3",
+		"allow_register":           "yes",
+		"site_title":               "一二三四五六七八九十一二三四五六七八九十一二三四五六七八九十一二三四五六七八九十一二三四五六七八九十一二三四五六七八九十", // 60 字，超过 50 字上限
+		"history_max_per_note":     "1001",
+		"history_retention_days":   "0",
+		"history_max_total_mb":     "63",
+		"admin_log_retention_days": "-1",
+	}
+	for _, v := range []string{"0", "180", "3650"} {
+		if err := validateConfigValue("admin_log_retention_days", v); err != nil {
+			t.Errorf("admin_log_retention_days=%q 应合法: %v", v, err)
+		}
+	}
+	for _, v := range []string{"-1", "3651", "abc"} {
+		if err := validateConfigValue("admin_log_retention_days", v); err == nil {
+			t.Errorf("admin_log_retention_days=%q 应非法", v)
+		}
 	}
 	// 边界值单独校验（map 一个键只能放一个值）
 	for _, v := range []string{"0", "50", "1000"} {

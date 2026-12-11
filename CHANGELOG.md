@@ -4,6 +4,13 @@
 
 - License: relicensed from MIT to AGPL-3.0-or-later. Releases up to and including v2.6.3 remain available under the MIT License.
 
+## 2.7.0
+
+- Admin Operation Logs management: added a "Clear Logs" danger button with popconfirm next to "Reset" in the Admin Logs page (`DELETE /api/logs`), clearing historical records while retaining one audit entry ("清除日志") and recording a structured `admin_logs_clear` audit event.
+- Admin Operation Logs retention policy: added `admin_log_retention_days` to System Config → All Configs (default `180` days, range `0~3650`, `0` = keep forever). Expired rows are automatically cleaned on startup, every 24 hours, and immediately upon config update via signal.
+- UI layout fix: fixed inconsistent horizontal spacing between filter inputs and action buttons in the Admin Logs filter bar by removing Element Plus's extra `.el-button + .el-button` left margin so all items share uniform `12px` flex gap with responsive wrapping.
+- No breaking schema changes, no new runtime dependencies.
+
 ## 2.6.9
 
 - Windows desktop client slimming & crash protection (Plan A): the default portable zip drops from ~272 MB to **~7.7 MB** (-97%) by using the system WebView2 Evergreen runtime instead of bundling ~252 MB Fixed Version inside the main archive. Added a startup crash sentinel (`startup-guard.json`) with automatic tiered safe rendering fallback (`safe_gpu` → `safe_full` → Chinese recovery guidance), CLI flags (`--safe-mode` / `--disable-gpu` / `--reset-safe-mode`), one-click standard rendering restore in Profile → Account & Device, and an optional standalone trimmed compatible WebView2 156 pack (`webview2-runtime-156.0.4314.50.tar.xz`, 183.6 MB) that auto-extracts when placed next to the exe.

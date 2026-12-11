@@ -192,6 +192,7 @@ func Setup(uploadDir string, webDir string) http.Handler {
 		admin.GET("/configs", handler.ListConfigs)
 		admin.PUT("/configs/:key", handler.UpdateConfig)
 		admin.GET("/logs", handler.GetAdminLogs) // v20.8
+		admin.DELETE("/logs", handler.ClearAdminLogs)
 
 		// v1.0.167 系统备份（WebDAV）——路径约定沿用 /api/backup/...（非 /api/admin/...）
 		admin.GET("/backup/status", handler.BackupStatus)

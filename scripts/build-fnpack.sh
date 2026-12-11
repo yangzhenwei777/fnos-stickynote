@@ -24,22 +24,21 @@ APP_NAME="sticky-note"
 FPK_NAME="stickynote"
 RELEASE_DIR="release/v${VERSION}"
 
-[ ! -d "${RELEASE_DIR}/${APP_NAME}-${VERSION}-linux-amd64" ] && echo "❌ 请先运行 ./scripts/build-all.sh" && exit 1
-
 echo "============================================"
 echo "  飞牛 fnOS 打包 v${VERSION}"
 echo "============================================"
 
 
 echo ""
-# 用户规则（2026-08-24）：仅保留 x86/amd64，不做 arm。如需 arm 可 FNPACK_ARCHS="amd64 arm64"
-ARCHS="${FNPACK_ARCHS:-amd64}"
+# 飞牛商店上架双架构构建（amd64 + arm64）；可按需通过 FNPACK_ARCHS="amd64" 覆盖
+ARCHS="${FNPACK_ARCHS:-amd64 arm64}"
 for a in ${ARCHS}; do
     case "$a" in
         amd64) build_arch="amd64"; build_platform="x86"; build_label="fnos-amd64" ;;
         arm64) build_arch="arm64"; build_platform="arm"; build_label="fnos-arm64" ;;
         *)     echo "  ⚠️ 忽略未知架构: $a"; continue ;;
     esac
+    [ -d "${RELEASE_DIR}/${APP_NAME}-${VERSION}-linux-${build_arch}" ] || { echo "❌ 缺少 ${RELEASE_DIR}/${APP_NAME}-${VERSION}-linux-${build_arch}，请先运行 ./scripts/build-all.sh" >&2; exit 1; }
     echo -n "  📦 ${build_label}.fpk... "
     ARCH="$build_arch" PLATFORM="$build_platform" LABEL="$build_label" \
     VERSION="$VERSION" APP_NAME="$APP_NAME" FPK_NAME="$FPK_NAME" \

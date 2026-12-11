@@ -69,7 +69,7 @@ Sticky note 是一款轻量、精美的多用户富文本笔记应用，面向�
 | 默认端口 | 13389 |
 | 数据目录 | fnOS：应用数据目录；二进制：`./data`；Docker：`/app/data` |
 | 访问方式 | 浏览器打开 `http://<NAS_IP>:13389` |
-| 安装包 | `StickyNote-<日期>-<版本>.fpk`（当前为 x86/amd64） |
+| 安装包 | `StickyNote-<日期>-<版本>.fpk`（支持 x86/amd64 与 ARM64） |
 | Docker | `davyang/sticky-note`（linux/amd64 + linux/arm64） |
 | 桌面端 | `sticky-note-desktop-<版本>-windows-amd64.zip`（Windows amd64 绿色版，解压即用） |
 | 资源占用 | 低，适合 NAS 长期运行 |
