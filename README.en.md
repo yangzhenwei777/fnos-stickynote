@@ -152,7 +152,7 @@ For production, pin a specific release tag (such as `2.7.0`); `latest` is availa
 
 ### Standalone binary / Build from source
 
-Requires Go 1.26.11+ and Node.js 22+; the desktop build also needs Wails CLI v2.16.0 and a Windows build environment.
+Requires Go 1.26.12+ and Node.js 22+; the desktop build also needs Wails CLI v2.16.0 and a Windows build environment.
 
 ```bash
 make build          # builds release/<version>/sticky-note for current platform
@@ -219,7 +219,7 @@ flowchart LR
 
 | Layer | Technology |
 |---|---|
-| Backend | Go 1.26.11, Gin 1.10.1, SQLite (modernc.org/sqlite, pure Go, no CGO), single binary |
+| Backend | Go 1.26.12, Gin 1.10.1, SQLite (modernc.org/sqlite, pure Go, no CGO), single binary |
 | Frontend | Vue 3.5, Vite 8.3.4 (rolldown), Element Plus 2.8, Tiptap 3.31, Pinia |
 | Desktop | Wails v2.16.0, local SQLite, system WebView2 + startup crash guard (optional external WebView2 156.0.4314.50 pack) |
 | Packaging | fnpack 1.2.3, multi-arch Docker (amd64 / arm64) |

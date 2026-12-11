@@ -160,7 +160,7 @@ docker run -d --name sticky-note \
 
 ### 方式三：直接运行二进制 / 从源码构建
 
-前置：Go 1.26.11+、Node.js 22+；桌面端另需 Wails CLI v2.16.0 与 Windows 构建环境。
+前置：Go 1.26.12+、Node.js 22+；桌面端另需 Wails CLI v2.16.0 与 Windows 构建环境。
 
 ```bash
 make build          # 构建当前平台单二进制到 release/<version>/sticky-note
@@ -227,7 +227,7 @@ flowchart LR
 
 | 层 | 技术 |
 |---|---|
-| 后端 | Go 1.26.11、Gin 1.10.1、SQLite（modernc.org/sqlite，纯 Go，无 CGO）、单二进制 |
+| 后端 | Go 1.26.12、Gin 1.10.1、SQLite（modernc.org/sqlite，纯 Go，无 CGO）、单二进制 |
 | 前端 | Vue 3.5、Vite 8.3.4（rolldown）、Element Plus 2.8、Tiptap 3.31、Pinia |
 | 桌面 | Wails v2.16.0、本地 SQLite、系统 WebView2 + 启动崩溃哨兵（可选外挂 WebView2 156.0.4314.50 兼容包） |
 | 打包 | fnpack 1.2.3、Docker 多架构（amd64 / arm64） |

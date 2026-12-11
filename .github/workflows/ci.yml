@@ -38,7 +38,7 @@ jobs:
         with:
           # 2026-10-21：1.26.9 → 1.26.10（GO-2026-6809 crypto/x509 修复版本 1.26.10）
           # 2026-10-09：1.26.7 → 1.26.9（Go 官方安全发布，13 条公告修复版本均为 1.26.9）
-          go-version: '1.26.11'
+          go-version: '1.26.12'
           # 2026-10-09：关闭 setup-go 内置缓存。
           # 实测（本地 GOMODCACHE 1.68GB + GOCACHE 1.08GB）：内置缓存把 mod 缓存与编译缓存
           # 全量上传，单 Windows runner 就 528MB、Linux 332MB，双平台合计 860MB，
@@ -363,7 +363,7 @@ jobs:
       - uses: actions/setup-go@v7
         with:
           # 2026-10-21：1.26.9 → 1.26.10（GO-2026-6809 crypto/x509，同 backend job 联动）
-          go-version: '1.26.11'
+          go-version: '1.26.12'
           # 2026-10-09：同 backend job，关闭内置缓存（528MB→0），理由见 backend job 注释。
           # 方案 A 起桌面主包走系统 WebView2，无需在 CI 中缓存/下载 250MB 预打包 runtime。
           cache: false

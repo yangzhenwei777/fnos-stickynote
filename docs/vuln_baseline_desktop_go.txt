@@ -8,6 +8,7 @@
 # 同口径挂账，桌面侧仅用 pbkdf2/hkdf，openpgp 不在符号路径）。新增豁免必须带
 #   <ID> | DUE:YYYY-MM-DD | RUNTIME:yes/no | REASON:<接受原因> | OWNER:<责任人> | NOTE:<备注>
 GO-2026-5932 | DUE:2027-06-30 | RUNTIME:no | REASON:模块级公告无符号调用链（桌面仅用 x/crypto pbkdf2/hkdf，openpgp 不在路径）；无修复版本 | OWNER:项目维护者 | NOTE:2026-12-09 到期前全量复查续期（实跑 govulncheck go1.26.11 唯一 finding，与 NAS 基线同口径），下次复查 2027-06-30
+GO-2026-7038 | DUE:2027-06-11 | RUNTIME:no | REASON:encoding/json 未使用错误内存放大仅在 Go 1.27.5 修复，1.26.x 无 backport；桌面端无对外 HTTP 监听面 | OWNER:项目维护者 | NOTE:2026-12-11 2.7.0 升 Go 1.26.12 后同步登记，待主线升 Go 1.27.x 时清零
 
 # ---- 2026-11-04 公开仓 Dependabot 复核（非本门禁条目）----
 # Dependabot 对 desktop/go.mod 报 echo/v4 两条 medium（GHSA-246p-cpwv-v3jq / GHSA-99jh-6h7p-pp36，

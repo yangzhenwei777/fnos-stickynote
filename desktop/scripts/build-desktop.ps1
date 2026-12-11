@@ -14,7 +14,7 @@
 # 用法：
 #   powershell -NoProfile -ExecutionPolicy Bypass -File desktop\scripts\build-desktop.ps1
 #   powershell -NoProfile -ExecutionPolicy Bypass -File desktop\scripts\build-desktop.ps1 -PackRuntimeOnly
-# 环境要求：go 1.26.11、node 22+、wails CLI v2.16.0 钉版（go install github.com/wailsapp/wails/v2/cmd/wails@v2.16.0）
+# 环境要求：go 1.26.12、node 22+、wails CLI v2.16.0 钉版（go install github.com/wailsapp/wails/v2/cmd/wails@v2.16.0）
 
 param(
     [switch]$RequireNSIS,
