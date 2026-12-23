@@ -582,6 +582,11 @@ const {
   font-size: 13.5px;
 }
 
+/* v2.7.7-1：「我的笔记」与自定义一级文件夹同级对齐，名称一并加粗 */
+.sb-folder-default .sb-folder-name {
+  font-weight: 600;
+}
+
 /* 2.6.7：全部笔记视图选中笔记所属文件夹的蓝点（6px 主题蓝圆点） */
 .sb-folder-dot {
   width: 6px;

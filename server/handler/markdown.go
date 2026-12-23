@@ -165,7 +165,7 @@ func sanitizeHTML(text string) string {
 
 // ---- 以下为搬移后保留的同名薄封装（既有单测直接调用，保持零改动）----
 
-// extractTitle 从文本中提取标题：首个 # 标题 → 文件名去扩展名。
+// extractTitle 从文件名中提取默认标题（去扩展名）。
 func extractTitle(text string, filename string) string {
 	return notetext.ExtractTitle(text, filename)
 }

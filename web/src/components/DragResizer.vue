@@ -39,19 +39,49 @@ function onMouseDown(e) {
 </script>
 
 <style scoped>
-/* 默认透明（热区），hover/拖动时高亮主题色——
-   避免与相邻侧栏 border-right 形成双线 */
+/* v2.7.7-1：列间拖动分割线——负边距消除原 5px 透明占位露出的底层实心色块，
+   紧贴左侧 1px border-right 向右投射 10px 浅蓝色平滑渐变阴影（不拦截右侧点击），
+   hover/拖动时高亮主题蓝提示条。 */
 .drag-resizer {
+  position: relative;
   width: 5px;
+  margin-right: -5px;
   flex-shrink: 0;
   cursor: col-resize;
   background: transparent;
-  transition: background 0.2s;
   z-index: 10;
 }
 
-.drag-resizer:hover,
-.drag-resizer:active {
+.drag-resizer::before {
+  content: '';
+  position: absolute;
+  top: 0;
+  bottom: 0;
+  left: 0;
+  width: 3px;
+  background: transparent;
+  transition: background 0.18s ease;
+  pointer-events: none;
+}
+
+.drag-resizer::after {
+  content: '';
+  position: absolute;
+  top: 0;
+  bottom: 0;
+  left: 0;
+  width: 10px;
+  background: linear-gradient(
+    to right,
+    var(--resizer-shadow-start, rgba(37, 99, 235, 0.11)) 0%,
+    var(--resizer-shadow-mid, rgba(37, 99, 235, 0.045)) 42%,
+    transparent 100%
+  );
+  pointer-events: none;
+}
+
+.drag-resizer:hover::before,
+.drag-resizer:active::before {
   background: var(--primary-color);
 }
 </style>

@@ -4,6 +4,7 @@
       class="sb-folder-item"
       :class="{
         active: isNotesRoute && !activeTag && activeFolderId === node.id,
+        'is-level-1': node.depth === 1,
         'context-active': contextTargetId === node.id,
         'drag-drop-target': dragOverFolderId === node.id
       }"
@@ -100,11 +101,13 @@ const hasChildren = computed(() => Array.isArray(props.node.children) && props.n
 const isLocked = computed(() => folderStore.isFolderLocked(props.node))
 const isExpanded = computed(() => folderStore.isFolderExpanded(props.node.id))
 
-// v2.7.2-2：点击含子文件夹且未锁定的文件夹整行 = 选中该文件夹 + 切换展开/折叠；
+// v2.7.7-1：点击含子文件夹且未锁定的文件夹整行：
+// - 折叠态 → 选中该文件夹并自动展开下级子文件夹；
+// - 展开态 → 仅选中该文件夹，保持展开不折叠（仅点击左侧折叠箭头才折叠）。
 // 左侧箭头按钮仍 @click.stop 仅做展开/折叠，不切换当前已选中的文件夹。
 function onRowClick () {
-  if (hasChildren.value && !isLocked.value) {
-    folderStore.toggleFolderExpand(props.node.id)
+  if (hasChildren.value && !isLocked.value && !isExpanded.value) {
+    folderStore.expandFolder(props.node.id)
   }
   emit('select', props.node.id)
 }
@@ -207,6 +210,11 @@ function onRowClick () {
   overflow: hidden;
   text-overflow: ellipsis;
   white-space: nowrap;
+}
+
+/* v2.7.7-1：左侧一级文件夹名称加粗以突出层级，其余状态与样式不变 */
+.sb-folder-item.is-level-1 .sb-folder-name {
+  font-weight: 600;
 }
 
 .sb-folder-more {

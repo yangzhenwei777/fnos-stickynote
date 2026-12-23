@@ -34,41 +34,86 @@ func TestConvertUnsupportedExt(t *testing.T) {
 }
 
 func TestConvertMarkdownTitleAndSanitize(t *testing.T) {
+	// v2.7.7-1：导入标题默认取文件名（去扩展名），不再提取正文首个 # 一级标题覆盖文件名
 	title, content, err := Convert("我的笔记.md", []byte("# 主标题\n\n正文 **粗体**\n"))
 	if err != nil {
 		t.Fatalf("Convert err = %v", err)
 	}
-	if title != "主标题" {
-		t.Errorf("title = %q, want 主标题", title)
+	if title != "我的笔记" {
+		t.Errorf("title = %q, want 我的笔记", title)
 	}
-	if !strings.Contains(content, "<strong>粗体</strong>") {
-		t.Errorf("content 缺粗体渲染: %q", content)
+	if !strings.Contains(content, "主标题") || !strings.Contains(content, "<strong>粗体</strong>") {
+		t.Errorf("content 缺正文渲染: %q", content)
 	}
 }
 
-func TestConvertTitleFallbackToFilename(t *testing.T) {
-	title, _, err := Convert("无题.md", []byte("没有一级标题的正文"))
-	if err != nil {
-		t.Fatalf("Convert err = %v", err)
+func TestConvertTitleAlwaysUsesFilename(t *testing.T) {
+	cases := []struct {
+		name     string
+		filename string
+		body     string
+		want     string
+	}{
+		{
+			name:     "全文仅二级标题",
+			filename: "未被识别的费用或订单Unrecognized Charges or Orders.md",
+			body:     "## 账单上未识别的费用与订单\n\n正文",
+			want:     "未被识别的费用或订单Unrecognized Charges or Orders",
+		},
+		{
+			name:     "中段出现英文一级标题且文件名含&",
+			filename: "隐私政策与数据安全声明Privacy Policy & Data Security Statement.md",
+			body:     "## 隐私政策\n\n# Privacy Policy & Data Security Statement\n\nbody",
+			want:     "隐私政策与数据安全声明Privacy Policy & Data Security Statement",
+		},
+		{
+			name:     "首行即一级标题且有多章节",
+			filename: "页面翻译.md",
+			body:     "# 关于我们About Us\n\n# 产品相关\n",
+			want:     "页面翻译",
+		},
+		{
+			name:     "多点号文件名仅去最后扩展名",
+			filename: "report.v2.md",
+			body:     "# 标题",
+			want:     "report.v2",
+		},
+		{
+			name:     "纯文本首行含井号注释不被误抓",
+			filename: "脚本备忘.txt",
+			body:     "# 这是注释\nhello",
+			want:     "脚本备忘",
+		},
 	}
-	if title != "无题" {
-		t.Errorf("title = %q, want 无题", title)
+	for _, c := range cases {
+		t.Run(c.name, func(t *testing.T) {
+			title, _, err := Convert(c.filename, []byte(c.body))
+			if err != nil {
+				t.Fatalf("Convert err = %v", err)
+			}
+			if title != c.want {
+				t.Errorf("title = %q, want %q", title, c.want)
+			}
+		})
 	}
 }
 
 func TestConvertTitleControlCharsStrippedAndTruncated(t *testing.T) {
-	// 标题含 NUL 与换行：NUL 剥除、换行折叠为空格（v21.105 口径）
-	title, _, err := Convert("t.md", []byte("# A\x00B\nC\n"))
+	// 标题（来自文件名）含 NUL 与换行：NUL 剥除、换行折叠为空格（v21.105 口径）
+	title, _, err := Convert("A\x00B\nC.md", []byte("正文\n"))
 	if err != nil {
 		t.Fatalf("Convert err = %v", err)
 	}
-	if strings.ContainsRune(title, 0) {
-		t.Errorf("title 仍含 NUL: %q", title)
+	if strings.ContainsRune(title, 0) || strings.ContainsRune(title, '\n') {
+		t.Errorf("title 仍含控制字符: %q", title)
+	}
+	if title != "AB C" {
+		t.Errorf("title = %q, want %q", title, "AB C")
 	}
 
 	// 超 200 字符截断（MaxTitleRunes）
-	long := "# " + strings.Repeat("字", 300) + "\n"
-	title, _, err = Convert("t.md", []byte(long))
+	longName := strings.Repeat("字", 300) + ".md"
+	title, _, err = Convert(longName, []byte("正文\n"))
 	if err != nil {
 		t.Fatalf("Convert err = %v", err)
 	}

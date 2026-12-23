@@ -28,14 +28,15 @@ func ExtOf(filename string) string {
 	return strings.ToLower(filepath.Ext(filename))
 }
 
-// ExtractTitle 从文本中提取标题：首个 # 标题 → 文件名去扩展名。
-func ExtractTitle(text string, filename string) string {
-	re := regexp.MustCompile(`(?m)^#\s+(.+)$`)
-	if m := re.FindStringSubmatch(text); m != nil {
-		return strings.TrimSpace(m[1])
+// ExtractTitle 从文件名中提取默认标题（去除路径前缀与最后一个扩展名，去首尾空白）。
+// v2.7.7-1：统一默认以文档文件名作为导入笔记标题，不再从正文抓取首个 # 一级标题覆盖文件名，
+// 避免文档无一级标题或含多章节/双语一级标题时命名不一致（Web 在线与桌面离线导入共用）。
+func ExtractTitle(_ string, filename string) string {
+	name := filepath.Base(strings.TrimSpace(filename))
+	if name == "." || name == string(filepath.Separator) {
+		return ""
 	}
-	name := filepath.Base(filename)
-	return strings.TrimSuffix(name, filepath.Ext(name))
+	return strings.TrimSpace(strings.TrimSuffix(name, filepath.Ext(name)))
 }
 
 // TextToHTML 纯文本 → 每行一个 <p>，空行保留空段落（首尾空白行仍裁剪）。

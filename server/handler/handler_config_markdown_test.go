@@ -251,16 +251,16 @@ func TestValidateConfigValue(t *testing.T) {
 }
 
 func TestMarkdownHelpers(t *testing.T) {
-	t.Run("extractTitle 取首个 # 标题", func(t *testing.T) {
+	t.Run("extractTitle 默认取文件名去扩展名（忽略正文 # 标题）", func(t *testing.T) {
 		got := extractTitle("# 主标题\n正文\n## 副标题", "任意名.md")
-		if got != "主标题" {
-			t.Errorf("应取主标题, got %q", got)
+		if got != "任意名" {
+			t.Errorf("应取文件名去扩展名, got %q", got)
 		}
 	})
-	t.Run("extractTitle 无标题回退文件名", func(t *testing.T) {
+	t.Run("extractTitle 无标题正文同样取文件名", func(t *testing.T) {
 		got := extractTitle("没有标题的正文", "我的笔记.md")
 		if got != "我的笔记" {
-			t.Errorf("应回退文件名, got %q", got)
+			t.Errorf("应取文件名, got %q", got)
 		}
 	})
 	t.Run("txtToHTML 逐行成段（v2.2.1 每行一 p）", func(t *testing.T) {

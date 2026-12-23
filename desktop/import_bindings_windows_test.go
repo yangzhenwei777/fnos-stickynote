@@ -58,7 +58,7 @@ func TestPickAndImportNoteCancelAndSuccess(t *testing.T) {
 		t.Fatalf("expected cancelled=false, got %#v", res2)
 	}
 	n, ok := res2["note"].(*model.Note)
-	if !ok || n == nil || n.ID <= 0 || n.Title != "原生导入测试" {
+	if !ok || n == nil || n.ID <= 0 || n.Title != "native-import" {
 		t.Fatalf("unexpected imported note: %#v", res2["note"])
 	}
 	if n.FolderID == nil || *n.FolderID != *f.ID {

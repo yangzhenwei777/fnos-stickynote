@@ -270,6 +270,97 @@ async function restore() {
   min-height: 2em;
 }
 
+.history-preview-content :deep(h1) {
+  font-size: 1.75em;
+  line-height: 1.4;
+  font-weight: 600;
+  margin: 0.67em 0;
+}
+
+.history-preview-content :deep(h2) {
+  font-size: 1.4em;
+  line-height: 1.4;
+  font-weight: 600;
+  margin: 0.75em 0;
+}
+
+.history-preview-content :deep(h3) {
+  font-size: 1.15em;
+  line-height: 1.4;
+  font-weight: 600;
+  margin: 0.85em 0;
+}
+
+.history-preview-content :deep(ul),
+.history-preview-content :deep(ol) {
+  padding-left: 1.5em;
+  margin: 0.5em 0;
+}
+
+.history-preview-content :deep(blockquote) {
+  border-left: 2px solid var(--primary-color);
+  padding-left: 14px;
+  margin: 0.85em 0;
+  color: var(--text-secondary);
+}
+
+.history-preview-content :deep(code) {
+  background: var(--bg-tertiary);
+  padding: 2px 6px;
+  border-radius: var(--radius-sm);
+  font-family: var(--font-code);
+  font-size: 0.9em;
+}
+
+.history-preview-content :deep(pre) {
+  background: var(--bg-tertiary);
+  padding: 12px 14px;
+  border-radius: var(--radius-lg);
+  overflow-x: auto;
+  margin: 0.85em 0;
+  font-family: var(--font-code);
+  font-size: var(--font-code-size, 13px);
+  line-height: 1.5;
+}
+
+.history-preview-content :deep(pre code) {
+  background: none;
+  padding: 0;
+  font-size: inherit;
+}
+
+.history-preview-content :deep(table) {
+  border-collapse: collapse;
+  margin: 12px 0;
+  width: 100%;
+  font-size: 14px;
+  line-height: 1.6;
+}
+
+.history-preview-content :deep(table[data-has-colwidth]) {
+  table-layout: fixed;
+}
+
+.history-preview-content :deep(th),
+.history-preview-content :deep(td) {
+  border: 1px solid var(--border-color);
+  padding: 8px 12px;
+  text-align: left;
+  overflow-wrap: anywhere;
+}
+
+.history-preview-content :deep(th) {
+  background: var(--bg-secondary);
+  font-weight: 600;
+}
+
+.history-preview-content :deep(img) {
+  max-width: 100%;
+  height: auto;
+  border-radius: var(--radius-lg);
+  margin: 0.85em 0;
+}
+
 .history-loading,
 .history-empty {
   padding: 24px 8px;

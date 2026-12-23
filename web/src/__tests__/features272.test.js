@@ -336,7 +336,7 @@ describe('v2.7.2 六项新功能回归测试', () => {
     expect(sidebarSrc).toMatch(/\.sb-item\s*\{[\s\S]*?height:\s*36px;[\s\S]*?flex-shrink:\s*0;/)
     expect(sidebarSrc).toMatch(/\.sb-folder-list\s*\{[\s\S]*?flex-shrink:\s*0;/)
 
-    // 2. 点击含子文件夹整行 = 选中 + 切换展开/折叠；点箭头仅展开/折叠不触发 select
+    // 2. 点击含子文件夹整行：折叠态选中并自动展开；已展开态再点整行仅选中不折叠，仅点左箭头才折叠
     const folderStore = useFolderStore()
     folderStore.folders = [
       { id: 101, name: '父目录', parent_id: null, is_encrypted: false, is_default: false },
@@ -356,18 +356,34 @@ describe('v2.7.2 六项新功能回归测试', () => {
       }
     })
     expect(folderStore.isFolderExpanded(101)).toBe(false)
-    // 点击整行 → 选中并展开
+    // 一级文件夹带 is-level-1 加粗标记
+    expect(treeW.find('.sb-folder-item').classes()).toContain('is-level-1')
+    // 折叠态点击整行 → 选中并自动展开
     await treeW.find('.sb-folder-item').trigger('click')
     expect(folderStore.isFolderExpanded(101)).toBe(true)
     expect(treeW.emitted('select')).toEqual([[101]])
-    // 再次点击整行 → 折叠并保持选中触发
-    await treeW.find('.sb-folder-item').trigger('click')
+    // 展开后可见二级子文件夹不带 is-level-1
+    const allFolderItems = treeW.findAll('.sb-folder-item')
+    expect(allFolderItems).toHaveLength(2)
+    expect(allFolderItems[1].classes()).not.toContain('is-level-1')
+    // 已展开态再次点击上级文件夹整行 → 仅触发选中，保持展开不折叠
+    await allFolderItems[0].trigger('click')
+    expect(folderStore.isFolderExpanded(101)).toBe(true)
+    expect(treeW.emitted('select').length).toBe(2)
+    // 点击左侧折叠箭头 → 折叠下级文件夹，不触发 select
+    await treeW.find('.sb-tree-toggle').trigger('click')
     expect(folderStore.isFolderExpanded(101)).toBe(false)
     expect(treeW.emitted('select').length).toBe(2)
-    // 仅点击左侧箭头 → 切换展开，不触发 select
+    // 再次点击左侧折叠箭头 → 展开下级文件夹，不触发 select
     await treeW.find('.sb-tree-toggle').trigger('click')
     expect(folderStore.isFolderExpanded(101)).toBe(true)
     expect(treeW.emitted('select').length).toBe(2)
+
+    // 2b. 「我的笔记」加粗样式 & 列分割线渐变阴影样式门禁
+    expect(sidebarSrc).toMatch(/\.sb-folder-default\s+\.sb-folder-name\s*\{[\s\S]*?font-weight:\s*600;/)
+    const resizerSrc = readSrc('components/DragResizer.vue')
+    expect(resizerSrc).toContain('margin-right: -5px;')
+    expect(resizerSrc).toContain('linear-gradient(')
 
     // 3. 暗色红字统一为 #ff5c5c，亮色维持 #dc2626 不变
     const globalCss = readSrc('styles/global.css')

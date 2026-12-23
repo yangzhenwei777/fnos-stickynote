@@ -2,6 +2,15 @@
 
 > License note: relicensed from MIT to AGPL-3.0-or-later since 2026-11-06 (`v2.6.4` onward). Releases up to and including `v2.6.3` remain available under the MIT License.
 
+## 2.7.7
+
+- Predictable document import titles: Web and desktop imports (`.md` / `.txt` / `.html` / `.htm`) now always default to the filename (without extension) as the note title instead of extracting the first `# ` heading from the body; control-char sanitization, empty-title fallback and the 200-char limit remain unchanged while the full document body is preserved intact.
+- Multi-level folder click ergonomics: clicking the row of an already-expanded parent folder now only selects it without collapsing its children (collapse is triggered exclusively by the left fold arrow); clicking a collapsed parent still selects and auto-expands it.
+- Sidebar & divider visual polish: bolded level-1 folder names and "我的笔记" (`font-weight: 600`) for clearer hierarchy; replaced the flat 5px exposed gap next to column resizers with a subtle 10px primary-blue gradient shadow (paired for light and dark themes).
+- History preview table fix: added missing borders, cell padding and rich-text block styles (headings, lists, blockquotes, code, tables, images) to `NoteHistoryDialog.vue` so table columns no longer run together in version previews.
+- Docs & showcase refresh: reorganized Chinese/English READMEs, updated the fnOS package description and refreshed website/README demo screenshots to showcase 3-level folders, tags, pinning, linear lock icons and the fixed history preview table.
+- No breaking schema changes, no new runtime dependencies. Current baseline remains `2.7.6` (regular release).
+
 ## 2.7.6
 
 - Public IPv6 listener disabled by default (`listen_ipv6=false`): the server now binds IPv4 (`tcp4 0.0.0.0:<port>`) plus the fnOS gateway unix socket (`app.sock`) by default, eliminating accidental public IPv6 port exposure on NAS devices while keeping fnOS App / FN Connect / LAN IPv4 access unaffected.
