@@ -19,10 +19,13 @@ push 前至少执行：
 python scripts/ci_preflight.py --quick
 ```
 
-完整预检（含 SBOM 与凭据扫描）：
+完整预检（含 SBOM、凭据、巨型文件与覆盖率矩阵门禁）：
 
 ```bash
 python scripts/ci_preflight.py
+python scripts/hotspot_lines.py --selftest && python scripts/hotspot_lines.py
+python scripts/coverage_matrix.py --selftest && python scripts/coverage_matrix.py --check --max-gaps 0
+python scripts/sbom_gate.py --selftest && python scripts/sbom_gate.py --check docs/依赖清单.txt
 ```
 
 公共导出根存在时：
@@ -36,6 +39,7 @@ python scripts/ci_preflight.py --public-root <public-repo>
 | 类型 | 典型症状 | 第一处置 |
 |---|---|---|
 | 元数据漂移 | `VERSION` 与 `fnpack/manifest`、`wails.json`、公共 overlay 不一致 | 跑 `ci_preflight.py --quick`；修正后重跑 |
+| 结构 / 覆盖率矩阵 | `hotspot_lines`（`.vue` 800 / `.go` 700）超限或 `coverage_matrix` 缺口 >0、SBOM 不符 | 拆分热点文件/补齐接口测试/跑 `sbom_gate.py --gen` 更新 `docs/依赖清单.txt` |
 | 依赖告警 | govulncheck/npm audit 新增 advisory | 核实影响面；能升级则升级；否则 baseline + DUE |
 | 测试 race / TempDir | Linux race、目录删除失败、随机失败 | 查并发收尾顺序；不得放宽断言 |
 | 构建资产/缓存 | WebView2、runtime、dist 哈希不一致 | 查缓存 key、钉版清单、构建脚本是否双源 |
@@ -60,7 +64,7 @@ python scripts/ci_preflight.py --public-root <public-repo>
 - 发布前检查：
   ```bash
   python scripts/ci_preflight.py --quick
-  python scripts/release_publish.py --dry-run --repo <owner>/<repo> --tag v2.6.6 --assets <file>...
+  python scripts/release_publish.py --dry-run --repo <owner>/<repo> --tag v2.7.6 --assets <file>...
   ```
 - Release 资产名使用 ASCII，避免 GitHub API 对非 ASCII 名称做归一。
 - Docker 正式 tag 发布前，同 commit 必须有成功 CI。

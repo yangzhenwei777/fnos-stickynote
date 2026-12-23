@@ -1,15 +1,13 @@
 # Changelog
 
-## Unreleased
-
-- License: relicensed from MIT to AGPL-3.0-or-later. Releases up to and including v2.6.3 remain available under the MIT License.
+> License note: relicensed from MIT to AGPL-3.0-or-later since 2026-11-06 (`v2.6.4` onward). Releases up to and including `v2.6.3` remain available under the MIT License.
 
 ## 2.7.6
 
 - Public IPv6 listener disabled by default (`listen_ipv6=false`): the server now binds IPv4 (`tcp4 0.0.0.0:<port>`) plus the fnOS gateway unix socket (`app.sock`) by default, eliminating accidental public IPv6 port exposure on NAS devices while keeping fnOS App / FN Connect / LAN IPv4 access unaffected.
 - Hot-toggle IPv6 listener with explicit risk confirmation: administrators can enable or disable `listen_ipv6` anytime under **System Config → All Configs** (`/admin-configs`) without restarting the app; the IPv6 listener runs independently with `IPV6_V6ONLY=1` so toggling never interrupts IPv4 traffic, and enabling requires acknowledging an explicit security risk warning.
 - Container healthcheck alignment: updated `Dockerfile` and `build-docker.sh` `HEALTHCHECK` URLs to `http://127.0.0.1:13389/api/health` for deterministic IPv4 loopback probing.
-- No breaking schema changes, no new runtime dependencies.
+- Established as the current baseline release (`2.7.6`, 2026-12-23; previous baseline `2.7.4` read-only); no breaking schema changes, no new runtime dependencies.
 
 ## 2.7.5
 
@@ -30,7 +28,7 @@
 - Visual 8×10 table grid picker & cell merge/split: clicking the Insert Table button opens a visual 8×10 grid picker (`TableGridPicker.vue`, with-header checked by default); preserved multi-cell `CellSelection` on right-click and added "合并单元格" / "解除合并" in both `TableContextMenu.vue` (without Delete Table) and the toolbar Table dropdown, with `colspan`/`rowspan` sanitized and persisted end-to-end.
 - Editor non-table context menu & desktop clipboard bridge: added `EditorContextMenu.vue` / `useEditorContextMenu.js` with clipboard, inline formatting, block conversion, find & replace, and delete-block actions, preserving native right-click on images and `Shift+Right-Click`, plus native Wails `ReadClipboardText` paste on Windows desktop.
 - Web import bug fix & linear lock icons: fixed main workspace Web import button (`NotesView.vue` missing `fileInput` destructuring + tag-scope folder alignment); replaced remaining colored lock emojis (`🔒`) in encrypted note preview headers, All Notes cards, and Trash with a uniform linear SVG `LockIcon.vue`.
-- Established as the current baseline release (`2.7.4`); no breaking schema changes, no new runtime dependencies.
+- Established as the baseline release at the time (`2.7.4`, now previous baseline read-only); no breaking schema changes, no new runtime dependencies.
 
 ## 2.7.3
 
@@ -60,7 +58,7 @@
 - Unified context menus & popconfirms: unified PC folder/note hover & context menus (mutually exclusive across menus), mobile long-press bottom action sheet, and bottom-left user menu (bumped to 14px with an inline geometric info icon); unified all `el-popconfirm` dialogs to arrowless floating cards with content-fit width and equal-width centered buttons split across the dialog midline.
 - List, card & About dialog polish: hid scrollbars while preserving wheel/touch scrolling on both the main note list and `/notes-list` grid view; enforced uniform 2-line preview height across all `/notes-list` cards; fixed context-active blue border clipping under list dividers and doubled spacing between Edit and More buttons (`24px -> 12px`); upgraded the About dialog (`AboutDialog.vue`) with a 15px version line matching body color and a footer GitHub repository icon button.
 - Dark mode & editor color picker: fixed dark-mode danger plain buttons, danger tags, and error alerts turning near-black (`#180707` -> light red `#fce9e9`); lifted dark-mode info/table/overlay neutral greys to cohesive Slate blue tones (`#2a3a54`, etc.); made editor text-color and background-color popovers mutually exclusive with outside-click / Escape dismissal, and updated the 6 default color presets to `#A6A6A6`, `#C00000`, `#FFC000`, `#00B050`, `#0070C0`, `#7030A0`.
-- Established as the current baseline release; no breaking schema changes, no new runtime dependencies.
+- Established as the baseline release at the time (archived read-only); no breaking schema changes, no new runtime dependencies.
 
 ## 2.7.0
 

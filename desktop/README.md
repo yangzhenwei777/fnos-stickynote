@@ -42,7 +42,7 @@ powershell -NoProfile -ExecutionPolicy Bypass -File desktop/scripts/build-deskto
 
 ## WebView2 运行时（方案 A）
 
-默认轻量绿色版（~7.7 MB）复用系统内置 WebView2 Evergreen，并内置启动崩溃哨兵自动降级安全渲染模式，不再要求随包捆绑 ~252 MB 固定内核。
+默认轻量绿色版（~7.9 MB）复用系统内置 WebView2 Evergreen，并内置启动崩溃哨兵自动降级安全渲染模式，不再要求随包捆绑 ~252 MB 固定内核。
 
 如需构建可选的独立裁剪兼容内核包（`webview2-runtime-156.0.4314.50.tar.xz`，~183.6 MB）供极端环境外挂，可先通过 `desktop/scripts/fetch-webview2-runtime.ps1` 获取固定内核（放 `desktop/build/webview2-runtime/`，不入库），再执行：
 
@@ -58,4 +58,4 @@ powershell -NoProfile -ExecutionPolicy Bypass -File desktop/scripts/build-deskto
 %LOCALAPPDATA%\StickyNote\
 ```
 
-绿色版模式可将数据保存在程序同目录，删除程序即可清理。
+绿色版模式（exe 同目录存在 `portable.mode`）将数据保存在程序同目录 `sticky-note-data/`，删除程序与该目录即可清理无残留。
