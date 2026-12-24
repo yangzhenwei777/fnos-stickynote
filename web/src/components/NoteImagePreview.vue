@@ -13,7 +13,7 @@
       @keydown.left.prevent="prev"
       @keydown.right.prevent="next"
     >
-      <!-- 主图舞台：滚轮缩放 + 拖拽平移 + 点击空白关闭 -->
+      <!-- 主图舞台：滚轮缩放 + 双指捏合 + 双击放大/还原 + 拖拽平移 + 点击空白关闭 -->
       <div
         ref="stage"
         class="iv-stage"
@@ -23,6 +23,10 @@
         @pointermove="onPointerMove"
         @pointerup="onPointerUp"
         @pointercancel="onPointerUp"
+        @touchstart="onTouchStart"
+        @touchmove="onTouchMove"
+        @touchend="onTouchEnd"
+        @touchcancel="onTouchEnd"
         @click="onStageClick"
       >
         <img
@@ -32,12 +36,95 @@
           :style="imgStyle"
           draggable="false"
           alt="图片预览"
+          @load="onImgLoad"
+          @dblclick.stop="toggleZoom"
         >
       </div>
 
-      <!-- 右上角工具栏：左旋 / 右旋 / 下载 / 缩略图开关 / 关闭 -->
+      <!-- 右上角工具栏：缩小 / 放大 / 复位 / 左旋 / 右旋 / 下载 / 缩略图开关 / 关闭 -->
       <div class="iv-toolbar">
         <button
+          type="button"
+          class="iv-btn iv-zoom-out"
+          aria-label="缩小图片"
+          title="缩小"
+          @click="zoomOut"
+        >
+          <svg
+            viewBox="0 0 24 24"
+            width="18"
+            height="18"
+            fill="none"
+            stroke="currentColor"
+            stroke-width="2"
+            stroke-linecap="round"
+            stroke-linejoin="round"
+            aria-hidden="true"
+          ><circle
+            cx="11"
+            cy="11"
+            r="8"
+          /><line
+            x1="21"
+            y1="21"
+            x2="16.65"
+            y2="16.65"
+          /><line
+            x1="8"
+            y1="11"
+            x2="14"
+            y2="11"
+          /></svg>
+        </button>
+        <button
+          type="button"
+          class="iv-btn iv-zoom-in"
+          aria-label="放大图片"
+          title="放大"
+          @click="zoomIn"
+        >
+          <svg
+            viewBox="0 0 24 24"
+            width="18"
+            height="18"
+            fill="none"
+            stroke="currentColor"
+            stroke-width="2"
+            stroke-linecap="round"
+            stroke-linejoin="round"
+            aria-hidden="true"
+          ><circle
+            cx="11"
+            cy="11"
+            r="8"
+          /><line
+            x1="21"
+            y1="21"
+            x2="16.65"
+            y2="16.65"
+          /><line
+            x1="11"
+            y1="8"
+            x2="11"
+            y2="14"
+          /><line
+            x1="8"
+            y1="11"
+            x2="14"
+            y2="11"
+          /></svg>
+        </button>
+        <button
+          type="button"
+          class="iv-btn iv-zoom-reset"
+          aria-label="原图比例 / 适屏切换"
+          title="原图 1:1 / 适屏"
+          @click="toggleNativeSize"
+        >
+          <span class="iv-reset-txt">1:1</span>
+        </button>
+        <button
+          type="button"
           class="iv-btn"
           aria-label="向左旋转"
           title="向左旋转"
@@ -156,25 +243,94 @@ const thumbEls = ref([])
 const current = computed(() => props.list[props.index] || '')
 
 // 变换状态：scale=1 即「适屏（contain）」基准；rotate 仅 90° 倍数；tx/ty 为平移像素
+// 2.7.8-7 高清原图渲染：获取 naturalWidth/naturalHeight 后直接按真实像素宽高绘制（baseW*scale × baseH*scale），
+// 仅用 transform 做平移与旋转，彻底消除 GPU 低清纹理拉伸模糊（与新标签页打开原图同等清晰）。
 const scale = ref(1)
 const rotate = ref(0)
 const tx = ref(0)
 const ty = ref(0)
 const showThumbs = ref(true)
 const dragging = ref(false)
+const naturalW = ref(0)
+const naturalH = ref(0)
+const baseW = ref(0)
+const baseH = ref(0)
 
 const MIN_SCALE = 0.2
-const MAX_SCALE = 5
+const BASE_MAX_SCALE = 5
 
-const imgStyle = computed(() => ({
-  transform: `translate(${tx.value}px, ${ty.value}px) rotate(${rotate.value}deg) scale(${scale.value})`,
-}))
+const maxScale = computed(() => {
+  if (naturalW.value > 0 && baseW.value > 0) {
+    const nativeRatio = naturalW.value / baseW.value
+    return Math.max(BASE_MAX_SCALE, Math.ceil(nativeRatio * 2))
+  }
+  return BASE_MAX_SCALE
+})
+
+function computeFitBase () {
+  const nw = naturalW.value
+  const nh = naturalH.value
+  if (!nw || !nh) {
+    baseW.value = 0
+    baseH.value = 0
+    return
+  }
+  const st = stage.value
+  let availW = typeof window !== 'undefined' ? Math.max(240, window.innerWidth - 176) : nw
+  let availH = typeof window !== 'undefined' ? Math.max(200, window.innerHeight - 128) : nh
+  if (st && st.clientWidth > 0 && st.clientHeight > 0) {
+    const cs = typeof window !== 'undefined' ? window.getComputedStyle(st) : null
+    const padX = cs ? (parseFloat(cs.paddingLeft) || 0) + (parseFloat(cs.paddingRight) || 0) : 0
+    const padY = cs ? (parseFloat(cs.paddingTop) || 0) + (parseFloat(cs.paddingBottom) || 0) : 0
+    availW = Math.max(120, st.clientWidth - padX)
+    availH = Math.max(120, st.clientHeight - padY)
+  }
+  const fit = Math.min(1, availW / nw, availH / nh)
+  baseW.value = Math.max(1, Math.round(nw * fit))
+  baseH.value = Math.max(1, Math.round(nh * fit))
+}
+
+function onImgLoad (e) {
+  const el = e?.target || imgEl.value
+  if (!el) return
+  naturalW.value = el.naturalWidth || 0
+  naturalH.value = el.naturalHeight || 0
+  computeFitBase()
+}
+
+const imgStyle = computed(() => {
+  if (baseW.value > 0 && baseH.value > 0) {
+    return {
+      width: `${Math.max(1, Math.round(baseW.value * scale.value))}px`,
+      height: `${Math.max(1, Math.round(baseH.value * scale.value))}px`,
+      maxWidth: 'none',
+      maxHeight: 'none',
+      transform: `translate(${tx.value}px, ${ty.value}px) rotate(${rotate.value}deg)`
+    }
+  }
+  return {
+    transform: `translate(${tx.value}px, ${ty.value}px) rotate(${rotate.value}deg) scale(${scale.value})`
+  }
+})
 
 function resetTransform () {
   scale.value = 1
   rotate.value = 0
   tx.value = 0
   ty.value = 0
+}
+
+function toggleNativeSize () {
+  if (naturalW.value > 0 && baseW.value > 0) {
+    const nativeScale = Math.max(1, naturalW.value / baseW.value)
+    if (nativeScale > 1.05 && Math.abs(scale.value - nativeScale) > 0.08) {
+      scale.value = Math.min(maxScale.value, Math.round(nativeScale * 100) / 100)
+      tx.value = 0
+      ty.value = 0
+      return
+    }
+  }
+  resetTransform()
 }
 
 function close () {
@@ -225,6 +381,9 @@ watch(() => props.visible, async (v) => {
     await nextTick()
     root.value?.focus()
     scrollThumbIntoView()
+    if (imgEl.value?.complete && imgEl.value?.naturalWidth > 0) {
+      onImgLoad({ target: imgEl.value })
+    }
   } else {
     releaseBody()
   }
@@ -232,8 +391,12 @@ watch(() => props.visible, async (v) => {
 
 onBeforeUnmount(releaseBody)
 
-// 切图：重置变换 + 缩略图居中 + 预加载下一张
+// 切图：重置变换 + 清空旧尺寸等待新图 @load + 缩略图居中 + 预加载下一张
 watch(() => props.index, () => {
+  naturalW.value = 0
+  naturalH.value = 0
+  baseW.value = 0
+  baseH.value = 0
   resetTransform()
   nextTick(scrollThumbIntoView)
   const nl = props.list[(props.index + 1) % props.list.length]
@@ -248,7 +411,7 @@ watch(() => props.index, () => {
 function onWheel (e) {
   if (!current.value) return
   const factor = Math.exp(-e.deltaY * 0.0015)
-  const ns = Math.min(MAX_SCALE, Math.max(MIN_SCALE, scale.value * factor))
+  const ns = Math.min(maxScale.value, Math.max(MIN_SCALE, scale.value * factor))
   if (ns === scale.value) return
   const st = stage.value
   const k = ns / scale.value
@@ -303,6 +466,65 @@ function onStageClick (e) {
   close()
 }
 
+// ---- 按钮缩放 + 双击放大/还原 + 移动端双指捏合缩放（兼容无滚轮触控板/平板/微信等内置浏览器） ----
+function zoomIn () {
+  if (!current.value) return
+  scale.value = Math.min(maxScale.value, Math.round(scale.value * 1.25 * 100) / 100)
+}
+
+function zoomOut () {
+  if (!current.value) return
+  scale.value = Math.max(MIN_SCALE, Math.round((scale.value / 1.25) * 100) / 100)
+}
+
+function toggleZoom () {
+  if (!current.value) return
+  if (Math.abs(scale.value - 1) > 0.05) {
+    scale.value = 1
+    tx.value = 0
+    ty.value = 0
+  } else {
+    const target = naturalW.value > 0 && baseW.value > 0
+      ? Math.max(2, Math.round((naturalW.value / baseW.value) * 100) / 100)
+      : 2
+    scale.value = Math.min(maxScale.value, target)
+  }
+}
+
+let pinchStartDist = 0
+let pinchStartScale = 1
+
+function touchDist (touches) {
+  const dx = touches[0].clientX - touches[1].clientX
+  const dy = touches[0].clientY - touches[1].clientY
+  return Math.hypot(dx, dy)
+}
+
+function onTouchStart (e) {
+  if (e.touches && e.touches.length === 2) {
+    dragStart = null
+    dragging.value = false
+    pinchStartDist = touchDist(e.touches)
+    pinchStartScale = scale.value
+  }
+}
+
+function onTouchMove (e) {
+  if (e.touches && e.touches.length === 2 && pinchStartDist > 0) {
+    e.preventDefault()
+    const d = touchDist(e.touches)
+    if (d > 0) {
+      scale.value = Math.min(maxScale.value, Math.max(MIN_SCALE, pinchStartScale * (d / pinchStartDist)))
+    }
+  }
+}
+
+function onTouchEnd (e) {
+  if (!e.touches || e.touches.length < 2) {
+    pinchStartDist = 0
+  }
+}
+
 // ---- 旋转：90° 步进；旋转后重置平移，超出舞台则自动缩到适屏 ----
 function rotateLeft () { applyRotate((rotate.value + 270) % 360) }
 function rotateRight () { applyRotate((rotate.value + 90) % 360) }
@@ -339,13 +561,16 @@ function download () {
 }
 
 // 供组件测试断言（生产代码勿依赖）
-defineExpose({ scale, rotate, tx, ty, showThumbs })
+defineExpose({ scale, rotate, tx, ty, showThumbs, baseW, baseH, zoomIn, zoomOut, toggleZoom, toggleNativeSize, resetTransform })
 </script>
 
 <style scoped>
 .image-viewer {
   position: fixed;
   inset: 0;
+  width: 100vw;
+  height: 100vh;
+  height: 100dvh;
   z-index: 3000;
   background: rgba(0, 0, 0, 0.92);
   outline: none;
@@ -373,7 +598,6 @@ defineExpose({ scale, rotate, tx, ty, showThumbs })
   cursor: grab;
   border-radius: 4px;
   transform-origin: center center;
-  will-change: transform;
   -webkit-user-drag: none;
   user-select: none;
 }
@@ -404,6 +628,7 @@ defineExpose({ scale, rotate, tx, ty, showThumbs })
 }
 .iv-btn:hover { background: rgba(255, 255, 255, 0.3); }
 .iv-btn.is-active { background: rgba(255, 255, 255, 0.34); }
+.iv-reset-txt { font-size: 12px; font-weight: 600; letter-spacing: -0.02em; }
 
 /* 左右切换 */
 .iv-nav {

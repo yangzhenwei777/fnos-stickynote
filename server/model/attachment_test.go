@@ -171,3 +171,62 @@ func TestCreateNoteVersionAndUpdateIncrement(t *testing.T) {
 		t.Fatalf("新 version 更新应成功: %v", err)
 	}
 }
+
+// TestAttachmentCapsuleSyncedAndProtectedFromGC 验证行内附件胶囊与图片一同进入 note_uploads、
+// 受孤儿 GC 保护、计入回收站附件大小统计，且移除引用后才进入 orphan。
+func TestAttachmentCapsuleSyncedAndProtectedFromGC(t *testing.T) {
+	cleanup := setupEncDB(t)
+	defer cleanup()
+
+	uploadDir := tempInstanceDir(t)
+	imgName := "11111111-1111-1111-1111-111111111111.png"
+	pdfName := "22222222-2222-2222-2222-222222222222.pdf"
+	if err := os.WriteFile(filepath.Join(uploadDir, imgName), []byte("img"), 0600); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(filepath.Join(uploadDir, pdfName), []byte("%PDF-1.4"), 0600); err != nil {
+		t.Fatal(err)
+	}
+
+	uid := createUserForTest(t, "user_capsule_gc")
+	if err := RecordUploadWithMeta(imgName, uid, 1000, "sha1", "pic.png", "image/png", ".png", false); err != nil {
+		t.Fatal(err)
+	}
+	if err := RecordUploadWithMeta(pdfName, uid, 2500, "sha2", "季度报告.pdf", "application/pdf", ".pdf", true); err != nil {
+		t.Fatal(err)
+	}
+
+	content := `<p><img src="/uploads/` + imgName + `"> 附件：<span data-type="attachment" data-attachment-src="/uploads/` + pdfName + `" data-attachment-name="季度报告.pdf" data-attachment-size="2500" data-attachment-ext=".pdf" data-attachment-mime="application/pdf">季度报告.pdf</span></p>`
+	note, err := CreateNote(uid, "图文附件笔记", content, "", 0)
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	names, err := database.ListNoteUploads(note.ID)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(names) != 2 {
+		t.Fatalf("应同时提取图片与附件胶囊 2 条引用, got %v", names)
+	}
+
+	// 将时间拨回宽限期外，验证 CleanStagedUploads/CleanOrphanUploads 不会误删已引用附件
+	if _, err := database.DB.Exec("UPDATE uploads SET created_at = datetime('now', '-48 hours'), status_changed_at = datetime('now', '-48 hours')"); err != nil {
+		t.Fatal(err)
+	}
+	if cleaned := database.CleanStagedUploads(uploadDir); cleaned != 0 {
+		t.Fatalf("已引用附件不应被 staged GC 清理, got %d", cleaned)
+	}
+	if cleaned := database.CleanOrphanUploads(uploadDir); cleaned != 0 {
+		t.Fatalf("已引用附件不应被 orphan GC 清理, got %d", cleaned)
+	}
+
+	// 软删后回收站统计应包含图片 + PDF 总字节（3500）
+	if err := DeleteNote(note.ID, uid); err != nil {
+		t.Fatal(err)
+	}
+	cnt, bytesTotal, err := GetTrashStats(uid)
+	if err != nil || cnt != 1 || bytesTotal != 3500 {
+		t.Fatalf("回收站统计应为 1 篇 / 3500 字节, got cnt=%d bytes=%d err=%v", cnt, bytesTotal, err)
+	}
+}

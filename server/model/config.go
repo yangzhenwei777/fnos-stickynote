@@ -2,10 +2,70 @@ package model
 
 import (
 	"errors"
+	"os"
+	"strconv"
+	"strings"
+	"sync"
 	"time"
 
 	"stickynote/database"
 )
+
+const (
+	DefaultUploadMaxMB = 30
+	MinUploadMaxMB     = 1
+	MaxUploadMaxMB     = 512
+)
+
+var (
+	uploadConfigListenersMu sync.RWMutex
+	uploadConfigListeners   []func()
+)
+
+// RegisterUploadConfigListener 注册上传大小上限配置变更回调（用于中间件缓存失效，避免包循环依赖）。
+func RegisterUploadConfigListener(fn func()) {
+	if fn == nil {
+		return
+	}
+	uploadConfigListenersMu.Lock()
+	uploadConfigListeners = append(uploadConfigListeners, fn)
+	uploadConfigListenersMu.Unlock()
+}
+
+// NotifyUploadConfigChanged 通知所有监听方：max_attachment_mb 配置已变更。
+func NotifyUploadConfigChanged() {
+	uploadConfigListenersMu.RLock()
+	fns := make([]func(), len(uploadConfigListeners))
+	copy(fns, uploadConfigListeners)
+	uploadConfigListenersMu.RUnlock()
+	for _, fn := range fns {
+		fn()
+	}
+}
+
+// GetUploadMaxMB 读取单文件上传大小上限（MB，范围 1~512，默认 30）。
+// 优先读取 configs.max_attachment_mb；DB 未初始化或键未落库时回退 UPLOAD_MAX_MB 环境变量；
+// 超出上限按 512 钳制，非正数或非法值回落默认 30。
+func GetUploadMaxMB() int {
+	if raw, err := GetConfig("max_attachment_mb"); err == nil {
+		if n, perr := strconv.Atoi(strings.TrimSpace(raw)); perr == nil && n >= MinUploadMaxMB {
+			if n > MaxUploadMaxMB {
+				return MaxUploadMaxMB
+			}
+			return n
+		}
+		return DefaultUploadMaxMB
+	}
+	if raw := strings.TrimSpace(os.Getenv("UPLOAD_MAX_MB")); raw != "" {
+		if n, perr := strconv.Atoi(raw); perr == nil && n >= MinUploadMaxMB {
+			if n > MaxUploadMaxMB {
+				return MaxUploadMaxMB
+			}
+			return n
+		}
+	}
+	return DefaultUploadMaxMB
+}
 
 // ErrDBUnavailable 表示数据库尚未初始化（启动早期 / 单元测试环境）。
 var ErrDBUnavailable = errors.New("database not initialized")

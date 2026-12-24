@@ -10,6 +10,17 @@ import (
 
 const ProtocolVersion = 1
 
+// SQLiteTimeLayout 与 SQLite CURRENT_TIMESTAMP 完全同形的 UTC 文本格式。
+// 所有经 Go 写入 SQLite DATETIME 列的同步时间（created_at / updated_at / pinned_at）
+// 必须先经 FormatSQLiteUTC 规范化，避免 modernc.org/sqlite 直接写入 time.Time 产生
+// " +0000 UTC" 后缀或纳秒小数，破坏 ORDER BY 字符串字典序。
+const SQLiteTimeLayout = "2006-01-02 15:04:05"
+
+// FormatSQLiteUTC 把时间规范为与 SQLite CURRENT_TIMESTAMP 同形的 UTC 文本。
+func FormatSQLiteUTC(t time.Time) string {
+	return t.UTC().Format(SQLiteTimeLayout)
+}
+
 // 跨端稳定错误码（响应 JSON code 字段；文案可改码不改）。
 const (
 	CodeAcked            = "ACKED"
@@ -71,6 +82,7 @@ type OpResult struct {
 	ServerVersion int64  `json:"server_version,omitempty"`
 	RemoteVersion int64  `json:"remote_version,omitempty"`
 	ChangeSeq     int64  `json:"change_seq,omitempty"`
+	UpdatedAt     string `json:"updated_at,omitempty"`
 	Error         string `json:"error,omitempty"`
 	// OrderVersions 仅 FOLDER_ORDER ACK 携带（批次2）：逐 folder 生效后的权威版本，
 	// 供客户端把队列中后续 folder op 的 base_version 重定基（§50 同构，避免串行冲突风暴）。

@@ -744,10 +744,64 @@ def main():
             t("操作日志页面非白屏（含筛选或表格）",
               ("操作类型" in c or "暂无数据" in c or "el-table" in c))
 
-            # 限制页：应呈现配额卡片（存储/笔记数等）
+            # 限制页（2.7.8-2 重构）：10 张核心卡片按严格顺序呈现 + 历史配置与附件大小上限在此编辑
             apage.goto(f"{http_base}/admin-limits", wait_until="networkidle")
-            wait(1500)
-            t("限制页含配额卡片", ("存储配额" in apage.content() or "limit-card" in apage.content()))
+            apage.wait_for_selector('.limit-card', timeout=15000)
+            wait(800)
+            expected_titles = [
+                "存储配额", "笔记数上限", "单篇笔记上限", "附件大小上限",
+                "历史版本份数", "历史保留天数", "历史总容量上限", "回收站清空时间",
+                "注册开关", "公网 IPv6 端口监听开关",
+            ]
+            expected_keys = [
+                "max_storage_mb_per_user", "max_notes_per_user", "max_note_content_kb",
+                "max_attachment_mb", "history_max_per_note", "history_retention_days",
+                "history_max_total_mb", "trash_retention_days", "allow_register", "listen_ipv6",
+            ]
+            actual_titles = [el.inner_text().strip() for el in apage.locator('.limit-card .limit-title').all()]
+            actual_keys = apage.evaluate("""() => Array.from(document.querySelectorAll('.limit-card')).map(el => el.getAttribute('data-config-key'))""")
+            t("限制页含 10 张卡片且标题顺序完全一致",
+              actual_titles == expected_titles, f"got={actual_titles}")
+            t("限制页 10 张卡片 data-config-key 顺序完全一致",
+              actual_keys == expected_keys, f"got={actual_keys}")
+            shot_dir = os.environ.get("E2E_SHOT_DIR", "").strip()
+            if shot_dir:
+                os.makedirs(shot_dir, exist_ok=True)
+                apage.screenshot(path=os.path.join(shot_dir, "01-admin-limits-10-cards.png"), full_page=True)
+
+            # 附件大小上限编辑与还原（30 -> 50 -> 30）
+            att_card = apage.locator('.limit-card[data-config-key="max_attachment_mb"]').first
+            att_card.locator('button:has-text("编辑")').click()
+            wait(400)
+            apage.locator('.el-dialog:visible .el-input-number input').first.fill('50')
+            apage.locator('.el-dialog:visible button:has-text("保存")').last.click()
+            wait(1000)
+            t("附件大小上限编辑保存后显示 50 MB",
+              "50 MB" in apage.locator('.limit-card[data-config-key="max_attachment_mb"]').first.inner_text())
+            apage.locator('.limit-card[data-config-key="max_attachment_mb"] button:has-text("编辑")').first.click()
+            wait(400)
+            apage.locator('.el-dialog:visible .el-input-number input').first.fill('30')
+            apage.locator('.el-dialog:visible button:has-text("保存")').last.click()
+            wait(1000)
+            t("附件大小上限编辑还原 30 MB",
+              "30 MB" in apage.locator('.limit-card[data-config-key="max_attachment_mb"]').first.inner_text())
+
+            # 历史版本份数编辑与还原（从全部配置页迁入限制页：50 -> 20 -> 50）
+            hist_card = apage.locator('.limit-card[data-config-key="history_max_per_note"]').first
+            hist_card.locator('button:has-text("编辑")').click()
+            wait(400)
+            apage.locator('.el-dialog:visible .el-input-number input').first.fill('20')
+            apage.locator('.el-dialog:visible button:has-text("保存")').last.click()
+            wait(1000)
+            t("历史配置编辑保存后显示 20 份",
+              "20 份" in apage.locator('.limit-card[data-config-key="history_max_per_note"]').first.inner_text())
+            apage.locator('.limit-card[data-config-key="history_max_per_note"] button:has-text("编辑")').first.click()
+            wait(400)
+            apage.locator('.el-dialog:visible .el-input-number input').first.fill('50')
+            apage.locator('.el-dialog:visible button:has-text("保存")').last.click()
+            wait(1000)
+            t("历史配置编辑还原 50 份",
+              "50 份" in apage.locator('.limit-card[data-config-key="history_max_per_note"]').first.inner_text())
 
             # v2.1.3 兼容层：旧深链接 /admin/users 必须重定向到 /admin-users 且仍可渲染。
             # 反向验证：把 redirect 表删掉这条就会红（说明门禁真的在起作用）。
@@ -759,37 +813,23 @@ def main():
               apage.url)
             t("旧深链接重定向后页面仍渲染", "用户管理" in apage.content())
 
-            # 全部配置页：三项历史配置可见、文案无版本号、编辑保存可用
+            # 全部配置页（2.7.8-2 过滤）：已迁入卡片页的 10 项不再展示，站点基础项可见且无版本号文案
             apage.goto(f"{http_base}/admin-configs", wait_until="networkidle")
             apage.wait_for_selector('.el-table', timeout=15000)
             wait(800)
+            if shot_dir:
+                apage.screenshot(path=os.path.join(shot_dir, "02-admin-configs-filtered.png"), full_page=True)
             table_text = apage.locator('.el-table').inner_text()
-            t("全部配置页含三项历史配置",
-              all(k in table_text for k in ("history_max_per_note", "history_retention_days", "history_max_total_mb")),
-              table_text[:200])
+            t("全部配置页已隐藏 10 项配额/开关配置",
+              all(k not in table_text for k in expected_keys),
+              table_text[:250])
+            t("全部配置页保留站点基础配置项（site_title/cors_origins/share_enabled/admin_log_retention_days）",
+              all(k in table_text for k in ("site_title", "cors_origins", "share_enabled", "admin_log_retention_days")),
+              table_text[:250])
             t("全部配置页无版本号/工单号文案",
               not re.search(r"(?i)(\bv\d+(\.\d+)*\b|\bP\d+-\d+\b|\b\d+\.\d+\.\d+\b)", table_text),
               table_text[:300])
-            row = apage.locator('tr', has_text='history_max_per_note').first
-            row.locator('button:has-text("编辑")').click()
-            wait(400)
-            apage.locator('.el-dialog .el-input-number input').first.fill('20')
-            apage.locator('.el-dialog button:has-text("保存")').last.click()
-            wait(1000)
-            t("历史配置编辑保存后显示 20 份",
-              "20 份" in apage.locator('tr', has_text='history_max_per_note').first.inner_text())
-            row = apage.locator('tr', has_text='history_max_per_note').first
-            row.locator('button:has-text("编辑")').click()
-            wait(400)
-            apage.locator('.el-dialog .el-input-number input').first.fill('50')
-            apage.locator('.el-dialog button:has-text("保存")').last.click()
-            wait(1000)
-            t("历史配置编辑还原 50 份",
-              "50 份" in apage.locator('tr', has_text='history_max_per_note').first.inner_text())
 
-            # 注意（本轮发现，未改产品，仅记录）：侧栏"系统配置"菜单跳 /admin/limits，
-            # 而 /admin/configs 无菜单入口；且两页 h2 标题同为"系统配置"。
-            # 此处直接 goto URL 验证，绕开导航问题，先保证页面本身可测。
             apage.close()
         except Exception as e:
             t(f"管理后台走查异常: {e}", False)
@@ -2480,16 +2520,17 @@ def main():
             except Exception:
                 pass
 
-        # ---- §55 2.7.6 公网 IPv6 端口监听开关与安全风险确认闭环 ----
-        print("\n[§55] 2.7.6 系统配置-全部配置项 listen_ipv6 开关与风险确认")
+        # ---- §55 2.7.6→2.7.8-2 配额与限额页 listen_ipv6 开关与安全风险确认闭环 ----
+        print("\n[§55] 2.7.8-2 配额与限额页 listen_ipv6 开关与风险确认")
         try:
-            page.goto(f"{http_base}/admin-configs", wait_until="networkidle")
+            page.goto(f"{http_base}/admin-limits", wait_until="networkidle")
+            page.wait_for_selector('.limit-card[data-config-key="listen_ipv6"]', timeout=15000)
             wait(300)
-            row_ipv6 = page.locator("tr", has_text="listen_ipv6").first
-            t("§55.1 全部配置项包含 listen_ipv6 且默认显示「关闭（仅 IPv4，推荐）」",
-              row_ipv6.count() == 1 and "关闭（仅 IPv4，推荐）" in row_ipv6.inner_text(),
-              row_ipv6.inner_text() if row_ipv6.count() else "missing")
-            row_ipv6.locator("button", has_text="编辑").click()
+            card_ipv6 = page.locator('.limit-card[data-config-key="listen_ipv6"]').first
+            t("§55.1 配额与限额页包含 listen_ipv6 卡片且默认显示「关闭（仅 IPv4，推荐）」",
+              card_ipv6.count() == 1 and "关闭（仅 IPv4，推荐）" in card_ipv6.inner_text(),
+              card_ipv6.inner_text() if card_ipv6.count() else "missing")
+            card_ipv6.locator("button", has_text="编辑").click()
             wait(250)
             risk_box = page.locator(".ipv6-risk-box")
             t("§55.2 编辑弹窗展示安全风险提示区",
@@ -2510,10 +2551,10 @@ def main():
             save_btn.click()
             wait(400)
             # 若测试环境支持 IPv6 则应保存成功并刷新为「开启（已监听 IPv6）」；无论如何最终还原为关闭
-            after_text = page.locator("tr", has_text="listen_ipv6").first.inner_text()
+            after_text = page.locator('.limit-card[data-config-key="listen_ipv6"]').first.inner_text()
             if "开启（已监听 IPv6）" in after_text:
-                t("§55.5 确认开启后列表实时刷新为「开启（已监听 IPv6）」", True)
-                page.locator("tr", has_text="listen_ipv6").first.locator("button", has_text="编辑").click()
+                t("§55.5 确认开启后卡片实时刷新为「开启（已监听 IPv6）」", True)
+                page.locator('.limit-card[data-config-key="listen_ipv6"]').first.locator("button", has_text="编辑").click()
                 wait(250)
                 dlg2 = page.locator(".el-dialog:visible").first
                 dlg2.locator(".el-select").click()
@@ -2531,12 +2572,582 @@ def main():
                     page.locator(".el-dialog:visible button", has_text="取消").click()
                 t("§55.6 关闭态校验跳过冗余切换", True)
         except Exception as ex:
-            t(f"§55 2.7.6 listen_ipv6 E2E 异常: {ex}", False)
+            t(f"§55 2.7.8-2 listen_ipv6 E2E 异常: {ex}", False)
         finally:
             try:
                 page.request.put(f"{http_base}/api/configs/listen_ipv6", data={"value": "false"})
             except Exception:
                 pass
+
+        # ---- §56 2.7.8-2 批量多选导入 + 行内附件胶囊 + 附件弹窗 + 分享态隐藏 + 只读预览中心 ----
+        print("\n[§56] 2.7.8-2 批量导入、行内附件胶囊与纯前端只读预览中心")
+        n56_id = None
+        shot_dir_56 = os.environ.get("E2E_SHOT_DIR", "").strip()
+        try:
+            import io as _io_56, zipfile as _zf_56
+
+            # 1) Stage 1: 多选批量文档导入（filechooser 多文件 + 单条汇总提示）
+            page.goto(f"{http_base}/", wait_until="networkidle")
+            page.wait_for_selector('.sb-folder-default', timeout=15000)
+            page.locator('.sb-folder-default').click()
+            wait(400)
+            with page.expect_file_chooser(timeout=10000) as fc56_imp:
+                page.locator('.notes-sidebar .import-btn').click()
+            fc56_imp.value.set_files([
+                {
+                    "name": "e2e-batch-alpha.md",
+                    "mimeType": "text/markdown",
+                    "buffer": "# 批量导入甲\n\n第一篇批量文档".encode("utf-8"),
+                },
+                {
+                    "name": "e2e-batch-beta.txt",
+                    "mimeType": "text/plain",
+                    "buffer": "第二篇批量纯文本文档".encode("utf-8"),
+                },
+            ])
+            wait(1200)
+            toast_txt = " ".join(el.inner_text() for el in page.locator('.el-message').all())
+            list_txt = page.locator('.note-list').inner_text()
+            t("§56.1 多选批量导入展示汇总提示且双篇入列",
+              ("成功导入 2 篇" in toast_txt or ("e2e-batch-alpha" in list_txt and "e2e-batch-beta" in list_txt))
+              and "e2e-batch-alpha" in list_txt and "e2e-batch-beta" in list_txt,
+              f"toast={toast_txt[:120]}")
+
+            # 2) Stage 3: 编辑器插入通用附件胶囊 + 像素级行高门禁（胶囊 26-28px、父段行高 32px）
+            r56 = page.request.post(
+                f"{http_base}/api/notes",
+                data=json.dumps({"title": "E2E-2782-附件与预览", "content": "<p>正文前缀说明 </p>"}),
+                headers={"Content-Type": "application/json"},
+            )
+            n56_id = r56.json()["id"]
+            page.goto(f"{http_base}/?note_id={n56_id}&edit=1", wait_until="networkidle")
+            page.wait_for_selector('.ProseMirror', timeout=15000)
+            wait(400)
+
+            # 构造最小合法 1 页 PDF（pdf.js 可真实渲染）、ZIP、TXT、MD、7z（降级格式）
+            pdf_56 = (
+                b"%PDF-1.4\n"
+                b"1 0 obj << /Type /Catalog /Pages 2 0 R >> endobj\n"
+                b"2 0 obj << /Type /Pages /Kids [3 0 R] /Count 1 >> endobj\n"
+                b"3 0 obj << /Type /Page /Parent 2 0 R /MediaBox [0 0 200 120] /Contents 4 0 R /Resources << /Font << /F1 5 0 R >> >> >> endobj\n"
+                b"4 0 obj << /Length 44 >> stream\nBT /F1 14 Tf 20 60 Td (StickyNote PDF) Tj ET\nendstream endobj\n"
+                b"5 0 obj << /Type /Font /Subtype /Type1 /BaseFont /Helvetica >> endobj\n"
+                b"xref\n0 6\n0000000000 65535 f \n0000000009 00000 n \n0000000058 00000 n \n0000000115 00000 n \n0000000241 00000 n \n0000000335 00000 n \n"
+                b"trailer << /Size 6 /Root 1 0 R >>\nstartxref\n405\n%%EOF\n"
+            )
+            zbuf_56 = _io_56.BytesIO()
+            with _zf_56.ZipFile(zbuf_56, "w", _zf_56.ZIP_DEFLATED) as zf56:
+                zf56.writestr("docs/hello.txt", "hello inside zip")
+                zf56.writestr("readme.md", "# Zip Readme")
+            zip_56 = zbuf_56.getvalue()
+            txt_56 = "第一行纯文本内容\n第二行预览行号校验\n".encode("utf-8")
+            md_56 = "# 附件 Markdown 标题\n\n这是 **加粗只读预览** 正文。\n".encode("utf-8")
+            sevenz_56 = b"7z\xbc\xaf\x27\x1c" + b"\x00" * 32
+
+            page.locator('.ProseMirror p').first.click()
+            page.keyboard.press("End")
+            with page.expect_file_chooser(timeout=10000) as fc56_att:
+                page.locator('.editor-toolbar button[title="插入附件"]').click()
+            fc56_att.value.set_files([
+                {"name": "sample-notes.txt", "mimeType": "text/plain", "buffer": txt_56},
+                {"name": "sample-doc.md", "mimeType": "text/markdown", "buffer": md_56},
+                {"name": "sample-doc.pdf", "mimeType": "application/pdf", "buffer": pdf_56},
+                {"name": "sample-pack.zip", "mimeType": "application/zip", "buffer": zip_56},
+                {"name": "sample-archive.7z", "mimeType": "application/x-7z-compressed", "buffer": sevenz_56},
+            ])
+            page.wait_for_function("() => document.querySelectorAll('.ProseMirror .sn-att-pill').length >= 5", timeout=20000)
+            wait(500)
+
+            if shot_dir_56:
+                os.makedirs(shot_dir_56, exist_ok=True)
+                page.screenshot(path=os.path.join(shot_dir_56, "03-editor-inline-attachment-capsule.png"), full_page=False)
+
+            pill_metrics = page.evaluate("""() => {
+              const pills = Array.from(document.querySelectorAll('.ProseMirror .sn-att-pill'));
+              const first = pills[0];
+              if (!first) return null;
+              const p = first.closest('p');
+              const rect = first.getBoundingClientRect();
+              return {
+                count: pills.length,
+                height: Math.round(rect.height * 10) / 10,
+                parentLineHeight: p ? getComputedStyle(p).lineHeight : '',
+                hasEmoji: pills.some(el => el.textContent.includes('📎')),
+                hasDlBtn: !!first.querySelector('.sn-att-dl'),
+                hasMoreBtn: !!first.querySelector('.sn-att-more')
+              };
+            }""")
+            t(f"§56.2 行内附件胶囊高度 26-28px 且父段 line-height 保持 32px（{pill_metrics}）",
+              bool(pill_metrics)
+              and pill_metrics["count"] == 5
+              and 25.5 <= pill_metrics["height"] <= 28.5
+              and pill_metrics["parentLineHeight"] == "32px"
+              and not pill_metrics["hasEmoji"]
+              and pill_metrics["hasDlBtn"] and pill_metrics["hasMoreBtn"],
+              pill_metrics)
+
+            # 保存后进入阅读态，校验「附件 (5)」当前笔记入口弹窗
+            page.keyboard.press("Control+s")
+            wait(1200)
+            page.goto(f"{http_base}/?note_id={n56_id}", wait_until="networkidle")
+            page.wait_for_selector('.view-content .sn-att-pill', timeout=15000)
+            wait(400)
+            att_btn = page.locator('.view-actions .note-attachments-btn')
+            t("§56.3 阅读态标题行显示「附件 (5)」按钮",
+              att_btn.count() == 1 and "附件 (5)" in att_btn.inner_text(),
+              att_btn.inner_text() if att_btn.count() else "missing")
+            att_btn.click()
+            page.wait_for_selector('.sn-nad-row', timeout=10000)
+            wait(300)
+            nad_count = page.locator('.sn-nad-row').count()
+            t(f"§56.4 当前笔记附件管理弹窗列出全部 5 个附件（count={nad_count}）", nad_count == 5, nad_count)
+            page.keyboard.press("Escape")
+            wait(300)
+
+            # 校验公开分享页仅显示静态胶囊（隐藏 ↓ 与 ⋮，无未授权下载）
+            r56_sh = page.request.post(
+                f"{http_base}/api/notes/{n56_id}/share",
+                data=json.dumps({"expires_in_days": 1}),
+                headers={"Content-Type": "application/json"},
+            )
+            share_tok = (r56_sh.json() or {}).get("token", "")
+            t("§56.5 生成含附件笔记的公开分享链接", r56_sh.status in (200, 201) and bool(share_tok), share_tok)
+            if share_tok:
+                anon_ctx = browser.new_context()
+                anon_page = anon_ctx.new_page()
+                anon_page.goto(f"{http_base}/share?t={share_tok}", wait_until="networkidle")
+                anon_page.wait_for_selector('.share-content .sn-att-pill', timeout=15000)
+                wait(300)
+                sh_info = anon_page.evaluate("""() => ({
+                  pills: document.querySelectorAll('.share-content .sn-att-pill').length,
+                  dlBtns: document.querySelectorAll('.share-content .sn-att-dl').length,
+                  moreBtns: document.querySelectorAll('.share-content .sn-att-more').length,
+                  text: document.querySelector('.share-content')?.innerText || ''
+                })""")
+                t(f"§56.6 分享页渲染紧凑胶囊、保留下载按钮（受实时权限管控）并隐藏更多按钮（{sh_info}）",
+                  sh_info["pills"] == 5 and sh_info["dlBtns"] == 5 and sh_info["moreBtns"] == 0
+                  and "sample-doc.pdf" in sh_info["text"],
+                  sh_info)
+                anon_ctx.close()
+
+            # 3) Stage 4: 纯前端只读预览中心（TXT / MD / PDF / ZIP / 7z 降级 + 关闭）
+            # 3a) TXT 预览
+            page.locator('.view-content .sn-att-pill[data-attachment-ext=".txt"]').first.click()
+            page.wait_for_selector('.sn-preview-backdrop .sn-pt-lines', timeout=15000)
+            wait(300)
+            txt_prev = page.locator('.sn-preview-backdrop .sn-pt-lines').inner_text()
+            t("§56.7 只读预览中心渲染 TXT 行号与内容", "第一行纯文本内容" in txt_prev, txt_prev[:120])
+            page.locator('.sn-preview-backdrop button[aria-label="关闭预览"]').click()
+            wait(250)
+            t("§56.8 点击关闭按钮退出预览中心", page.locator('.sn-preview-backdrop').count() == 0)
+
+            # 3b) Markdown 预览 + 源码切换 + 截图
+            page.locator('.view-content .sn-att-pill[data-attachment-ext=".md"]').first.click()
+            page.wait_for_selector('.sn-preview-backdrop .sn-pt-markdown', timeout=15000)
+            wait(400)
+            md_html = page.locator('.sn-preview-backdrop .sn-pt-markdown').inner_html()
+            if shot_dir_56:
+                page.screenshot(path=os.path.join(shot_dir_56, "04-attachment-preview-center.png"), full_page=False)
+            page.locator('.sn-preview-backdrop .sn-pt-tab', has_text="源码").click()
+            wait(250)
+            md_raw = page.locator('.sn-preview-backdrop .sn-pt-lines').inner_text()
+            t("§56.9 只读预览中心渲染 Markdown 并支持切换源码",
+              "附件 Markdown 标题" in md_html and "<strong>" in md_html and "# 附件 Markdown 标题" in md_raw)
+            page.locator('.sn-preview-backdrop button[aria-label="关闭预览"]').click()
+            wait(250)
+
+            # 3c) PDF 预览（pdfjs-dist 异步 chunk）
+            page.locator('.view-content .sn-att-pill[data-attachment-ext=".pdf"]').first.click()
+            page.wait_for_selector('.sn-preview-backdrop .sn-prev-pdf', timeout=15000)
+            page.wait_for_function(
+                "() => { const el = document.querySelector('.sn-pdf-page'); return el && el.textContent.includes('1 / 1'); }",
+                timeout=15000,
+            )
+            wait(300)
+            pdf_page_txt = page.locator('.sn-preview-backdrop .sn-pdf-page').inner_text().strip()
+            t(f"§56.10 只读预览中心通过 pdfjs-dist 渲染 PDF（{pdf_page_txt}）", "1 / 1" in pdf_page_txt, pdf_page_txt)
+            page.locator('.sn-preview-backdrop button[aria-label="关闭预览"]').click()
+            wait(250)
+
+            # 3d) ZIP 预览（fflate 异步 chunk 目录树）
+            page.locator('.view-content .sn-att-pill[data-attachment-ext=".zip"]').first.click()
+            page.wait_for_selector('.sn-preview-backdrop .sn-po-zip-list', timeout=15000)
+            wait(300)
+            zip_txt = page.locator('.sn-preview-backdrop .sn-po-zip-list').inner_text()
+            t("§56.11 只读预览中心通过 fflate 展示 ZIP 只读目录树",
+              "docs/hello.txt" in zip_txt and "readme.md" in zip_txt, zip_txt[:150])
+            page.locator('.sn-preview-backdrop button[aria-label="关闭预览"]').click()
+            wait(250)
+
+            # 3e) 7z 安全降级 + Esc 关闭
+            page.locator('.view-content .sn-att-pill[data-attachment-ext=".7z"]').first.click()
+            page.wait_for_selector('.sn-preview-backdrop .sn-prev-fallback', timeout=15000)
+            wait(250)
+            fb_has_dl = page.locator('.sn-preview-backdrop .sn-pf-download-btn').count() == 1
+            page.keyboard.press("Escape")
+            wait(250)
+            t("§56.12 7z 安全降级展示显式下载按钮且 Esc 关闭预览",
+              fb_has_dl and page.locator('.sn-preview-backdrop').count() == 0)
+        except Exception as ex:
+            t(f"§56 2.7.8-2 批量导入/附件/预览中心 E2E 异常: {ex}", False)
+        finally:
+            if n56_id:
+                try:
+                    page.request.delete(f"{http_base}/api/notes/{n56_id}")
+                except Exception:
+                    pass
+
+        # ---- §57 2.7.8-3 笔记大小徽标 + 平铺视频播放器（倍速/全屏/下载/缩放/收起展开/分享静态胶囊） ----
+        print("\n[§57] 2.7.8-3 笔记总大小徽标 + 视频平铺播放与交互闭环")
+        n57_id = None
+        shot_dir_57 = os.environ.get("E2E_SHOT_DIR", "").strip()
+        try:
+            r57 = page.request.post(
+                f"{http_base}/api/notes",
+                data=json.dumps({"title": "E2E-2783-视频与大小统计", "content": "<p>视频测试正文：</p>"}),
+                headers={"Content-Type": "application/json"},
+            )
+            n57_id = r57.json()["id"]
+            page.goto(f"{http_base}/?note_id={n57_id}&edit=1", wait_until="networkidle")
+            page.wait_for_selector('.ProseMirror', timeout=15000)
+            wait(400)
+
+            # 1) 插入 MP4 视频，验证默认平铺展示（data-attachment-display="block"）
+            mp4_57 = b"\x00\x00\x00\x18ftypisom\x00\x00\x02\x00isomiso2" + (b"\x00" * 16384)
+            page.locator('.ProseMirror p').first.click()
+            page.keyboard.press("End")
+            with page.expect_file_chooser(timeout=10000) as fc57_vid:
+                page.locator('.editor-toolbar button[title="插入附件"]').click()
+            fc57_vid.value.set_files({
+                "name": "demo-video.mp4",
+                "mimeType": "video/mp4",
+                "buffer": mp4_57,
+            })
+            page.wait_for_selector('.ProseMirror .sn-vid-card', timeout=15000)
+            # TiptapEditor 250ms emit debounce + NoteSizeBadge 300ms debounce
+            page.wait_for_function(
+                "() => /KB|MB/.test(document.querySelector('.note-tag-bar .sn-note-size-badge')?.textContent || '')",
+                timeout=5000,
+            )
+            wait(200)
+
+            # 2) 标签栏最右侧 NoteSizeBadge：显示含附件总大小、hover title 含明细、点击不弹标签框
+            badge_info = page.evaluate("""() => {
+              const bar = document.querySelector('.note-tag-bar');
+              const badge = document.querySelector('.note-tag-bar .sn-note-size-badge');
+              if (!bar || !badge) return null;
+              const br = bar.getBoundingClientRect();
+              const sr = badge.getBoundingClientRect();
+              return {
+                text: badge.textContent.trim(),
+                title: badge.getAttribute('title') || '',
+                rightAligned: Math.abs(br.right - sr.right) <= 24,
+              };
+            }""")
+            t(f"§57.1 编辑态标签栏最右侧显示笔记总大小徽标及悬停明细（{badge_info}）",
+              bool(badge_info)
+              and ("KB" in badge_info["text"] or "MB" in badge_info["text"])
+              and "正文" in badge_info["title"] and "图片" in badge_info["title"] and "附件" in badge_info["title"]
+              and badge_info["rightAligned"],
+              badge_info)
+            page.locator('.note-tag-bar .sn-note-size-badge').first.click()
+            wait(300)
+            t("§57.2 点击笔记大小徽标不弹出标签编辑框", page.locator('.el-dialog:visible').count() == 0)
+
+            # 3) 验证视频默认平铺 + 倍速 1X/1.5X/2X/3X (选 3X -> playbackRate===3) + 全屏 + 原文件名下载按钮
+            vid_state = page.evaluate("""() => {
+              const wrap = document.querySelector('.ProseMirror .sn-att-video-node-wrap');
+              const card = document.querySelector('.ProseMirror .sn-vid-card');
+              const v = card?.querySelector('video.sn-vid-el');
+              return {
+                display: wrap?.getAttribute('data-attachment-display') || '',
+                hasVideo: !!v,
+                controlsList: v?.getAttribute('controlslist') || '',
+                hasSpeed: !!card?.querySelector('.sn-vid-speed-btn'),
+                hasFs: !!card?.querySelector('.sn-vid-fs-btn'),
+                dlTitle: card?.querySelector('.sn-vid-dl-btn')?.getAttribute('title') || '',
+                hasHandle: !!card?.querySelector('.sn-vid-resize-handle'),
+              };
+            }""")
+            t(f"§57.3 新插入 MP4 默认平铺渲染且具备倍速/全屏/下载/缩放控件（{vid_state}）",
+              vid_state["display"] == "block" and vid_state["hasVideo"]
+              and vid_state["hasSpeed"] and vid_state["hasFs"]
+              and "demo-video.mp4" in vid_state["dlTitle"]
+              and vid_state["hasHandle"],
+              vid_state)
+
+            page.locator('.ProseMirror .sn-vid-card').first.hover()
+            wait(200)
+            page.locator('.ProseMirror .sn-vid-speed-btn').first.click()
+            wait(200)
+            speed_opts = [el.inner_text().strip() for el in page.locator('.ProseMirror .sn-vid-speed-opt').all()]
+            page.locator('.ProseMirror .sn-vid-speed-opt[data-speed="3"]').first.click()
+            wait(200)
+            rate_val = page.evaluate("() => document.querySelector('.ProseMirror video.sn-vid-el')?.playbackRate")
+            speed_label = page.locator('.ProseMirror .sn-vid-speed-btn').first.inner_text().strip()
+            t(f"§57.4 视频倍速菜单含 1X/1.5X/2X/3X 且选 3X 后 playbackRate===3（opts={speed_opts}, rate={rate_val}, btn={speed_label}）",
+              speed_opts == ["1X", "1.5X", "2X", "3X"] and rate_val == 3 and "3X" in speed_label,
+              (speed_opts, rate_val, speed_label))
+
+            # 4) 截图 1：标签栏大小徽标 + 平铺视频与右上角控制条
+            if shot_dir_57:
+                os.makedirs(shot_dir_57, exist_ok=True)
+                page.locator('.ProseMirror .sn-vid-card').first.hover()
+                wait(150)
+                page.screenshot(path=os.path.join(shot_dir_57, "05-note-size-badge-and-tiled-video.png"), full_page=False)
+
+            # 5) 拖拽右下角缩放手柄，验证 data-attachment-width 持久化更新
+            handle = page.locator('.ProseMirror .sn-vid-resize-handle').first
+            hbox = handle.bounding_box()
+            w_before = page.locator('.ProseMirror .sn-vid-card').first.bounding_box()["width"]
+            page.mouse.move(hbox["x"] + hbox["width"] / 2, hbox["y"] + hbox["height"] / 2)
+            page.mouse.down()
+            page.mouse.move(hbox["x"] - 120, hbox["y"] + hbox["height"] / 2, steps=8)
+            page.mouse.up()
+            wait(300)
+            w_attr = page.locator('.ProseMirror .sn-att-video-node-wrap').first.get_attribute('data-attachment-width')
+            w_after = page.locator('.ProseMirror .sn-vid-card').first.bounding_box()["width"]
+            t(f"§57.5 拖拽缩放手柄更新视频宽度并持久化 data-attachment-width（{w_before:.0f}->{w_after:.0f}, attr={w_attr}）",
+              bool(w_attr) and w_attr.isdigit() and 180 <= int(w_attr) <= 2400 and w_after < w_before - 40,
+              (w_before, w_after, w_attr))
+
+            # 6) ⋮ 菜单 → 收起为胶囊（恢复 26-28px 胶囊）+ 截图 2 → 平铺展示（重新展开）
+            page.locator('.ProseMirror .sn-vid-card').first.hover()
+            wait(150)
+            page.locator('.ProseMirror .sn-vid-more-btn').first.click()
+            wait(200)
+            page.locator('.ProseMirror .sn-vid-more-menu .sn-ctx-item', has_text="收起为胶囊").click()
+            page.wait_for_selector('.ProseMirror .sn-att-pill[data-attachment-ext=".mp4"]', timeout=10000)
+            wait(300)
+            col_metrics = page.evaluate("""() => {
+              const pill = document.querySelector('.ProseMirror .sn-att-pill[data-attachment-ext=".mp4"]');
+              return {
+                cards: document.querySelectorAll('.ProseMirror .sn-vid-card').length,
+                height: pill ? Math.round(pill.getBoundingClientRect().height * 10) / 10 : 0,
+              };
+            }""")
+            t(f"§57.6 ⋮ 菜单「收起为胶囊」切换回 26-28px 单行胶囊（{col_metrics}）",
+              col_metrics["cards"] == 0 and 25.5 <= col_metrics["height"] <= 28.5, col_metrics)
+            if shot_dir_57:
+                page.screenshot(path=os.path.join(shot_dir_57, "06-video-collapsed-capsule.png"), full_page=False)
+
+            page.locator('.ProseMirror .sn-att-pill[data-attachment-ext=".mp4"] .sn-att-more').first.click()
+            wait(200)
+            page.locator('.sn-att-ctx-menu .sn-ctx-item', has_text="平铺展示").click()
+            page.wait_for_selector('.ProseMirror .sn-vid-card', timeout=10000)
+            wait(300)
+            t("§57.7 胶囊 ⋮ 菜单「平铺展示」重新展开为视频卡片",
+              page.locator('.ProseMirror .sn-vid-card').count() == 1)
+
+            # 7) 保存并切至阅读态：验证阅读态大小徽标 + 平铺视频 + 原文件名下载头 + 分享页仍仅静态胶囊
+            page.keyboard.press("Control+s")
+            wait(1200)
+            page.goto(f"{http_base}/?note_id={n57_id}", wait_until="networkidle")
+            page.wait_for_selector('.view-content .sn-vid-card', timeout=15000)
+            wait(400)
+            view_badge = page.locator('.note-tag-bar .sn-note-size-badge').first
+            vb_title = view_badge.get_attribute('title') or ''
+            vb_text = view_badge.inner_text().strip()
+            t(f"§57.8 阅读态保留平铺视频且标签栏右侧显示笔记总大小（{vb_text} | {vb_title}）",
+              ("KB" in vb_text or "MB" in vb_text) and "正文" in vb_title and "附件" in vb_title
+              and page.locator('.view-content .sn-vid-speed-btn').count() == 1
+              and page.locator('.view-content .sn-vid-dl-btn').count() == 1,
+              (vb_text, vb_title))
+
+            # 核验下载链接携带原文件名 demo-video.mp4
+            vid_src = page.locator('.view-content [data-attachment-ext=".mp4"]').first.get_attribute('data-attachment-src') or ''
+            if vid_src:
+                dl_resp = page.request.get(f"{http_base}{vid_src}?download=1")
+                cd_hdr = dl_resp.headers.get("content-disposition", "")
+                t("§57.9 视频下载响应携带原文件名 Content-Disposition: attachment",
+                  dl_resp.status == 200 and "attachment;" in cd_hdr and "demo-video.mp4" in cd_hdr, cd_hdr)
+
+            r57_sh = page.request.post(
+                f"{http_base}/api/notes/{n57_id}/share",
+                data=json.dumps({"expires_in_days": 1}),
+                headers={"Content-Type": "application/json"},
+            )
+            tok57 = (r57_sh.json() or {}).get("token", "")
+            if tok57:
+                anon_ctx57 = browser.new_context()
+                anon_p57 = anon_ctx57.new_page()
+                anon_p57.goto(f"{http_base}/share?t={tok57}", wait_until="networkidle")
+                anon_p57.wait_for_selector('.share-content .sn-vid-card', timeout=15000)
+                wait(300)
+                sh57 = anon_p57.evaluate("""() => ({
+                  videos: document.querySelectorAll('.share-content video').length,
+                  dlBtns: document.querySelectorAll('.share-content .sn-vid-dl-btn').length,
+                  headers: document.querySelectorAll('.share-header').length,
+                  metas: document.querySelectorAll('.share-meta').length,
+                })""")
+                t(f"§57.10 公开分享页对平铺视频渲染平铺播放器与下载按钮，无顶部栏与更新时间（{sh57}）",
+                  sh57["videos"] == 1 and sh57["dlBtns"] == 1 and sh57["headers"] == 0 and sh57["metas"] == 0, sh57)
+                anon_ctx57.close()
+        except Exception as ex:
+            t(f"§57 2.7.8-3 大小徽标与视频平铺 E2E 异常: {ex}", False)
+        finally:
+            if n57_id:
+                try:
+                    page.request.delete(f"{http_base}/api/notes/{n57_id}")
+                except Exception:
+                    pass
+
+        # ---- §58 2.7.8-6 分享全媒体闭环 + 大图预览 + 真实CSS防重叠防压扁 + 我的分享实时开关 ----
+        print("\n[§58] 2.7.8-6 分享图片/视频/附件实时权限 + 大图预览 + 真实CSS盒模型 + 我的分享")
+        n58_id = None
+        try:
+            # 1x1 合法 PNG + 最小 MP4 + 最小 PDF
+            png58 = (
+                b"\x89PNG\r\n\x1a\n\x00\x00\x00\rIHDR\x00\x00\x00\x08\x00\x00\x00\x08"
+                b"\x08\x02\x00\x00\x00\x4b\x6d\x29\xdc\x00\x00\x00\x16IDATx\x9cc\xfc\xcf\xc0"
+                b"\x80\x07\x18\x31\x40\x2c\x00\x00\x00\x00\xff\xff\x03\x00\x00\x18\x00\x01"
+                b"\x1c\x5a\x5a\x5a\x00\x00\x00\x00IEND\xaeB`\x82"
+            )
+            mp458 = b"\x00\x00\x00\x18ftypmp42\x00\x00\x00\x00mp42isom\x00\x00\x00\x08free" + b"\x00" * 512
+            pdf58 = b"%PDF-1.4\n1 0 obj<<>>endobj\ntrailer<<>>\n%%EOF\n"
+
+            u_img = page.request.post(f"{http_base}/api/upload", multipart={"file": {"name": "s58.png", "mimeType": "image/png", "buffer": png58}}).json()
+            u_vid = page.request.post(f"{http_base}/api/upload", multipart={"file": {"name": "s58.mp4", "mimeType": "video/mp4", "buffer": mp458}}).json()
+            u_pdf = page.request.post(f"{http_base}/api/upload", multipart={"file": {"name": "s58.pdf", "mimeType": "application/pdf", "buffer": pdf58}}).json()
+
+            html58 = (
+                f'<p>分享图片：<img src="{u_img["url"]}" alt="s58"></p>'
+                f'<p><span data-type="attachment" data-attachment-src="{u_vid["url"]}" data-attachment-name="s58.mp4" data-attachment-size="{len(mp458)}" data-attachment-ext=".mp4" data-attachment-mime="video/mp4" data-attachment-display="block" data-attachment-width="460">s58.mp4</span></p>'
+                f'<p><span data-type="attachment" data-attachment-src="{u_pdf["url"]}" data-attachment-name="s58.pdf" data-attachment-size="{len(pdf58)}" data-attachment-ext=".pdf" data-attachment-mime="application/pdf">s58.pdf</span></p>'
+            )
+            r58 = page.request.post(
+                f"{http_base}/api/notes",
+                data=json.dumps({"title": "E2E-58分享全媒体测试", "content": html58, "tags": ""}),
+                headers={"Content-Type": "application/json"},
+            )
+            n58_id = (r58.json() or {}).get("id")
+            t("§58.1 创建含图+平铺视频+PDF 的分享测试笔记", bool(n58_id), n58_id)
+
+            # 在真实 Chromium 编辑态校验外层 .sn-att-video-node-wrap 高度 > 100px（严防 26px 胶囊底框重叠/锁宽回归）
+            page.goto(f"{http_base}/?note_id={n58_id}", wait_until="networkidle")
+            page.wait_for_selector('.view-content .sn-vid-card', timeout=15000)
+            page.locator('.view-header button:has-text("编辑")').first.click()
+            page.wait_for_selector('.ProseMirror .sn-att-video-node-wrap .sn-vid-card', timeout=15000)
+            wait(300)
+            box58 = page.evaluate("""() => {
+              const wrap = document.querySelector('.ProseMirror .sn-att-video-node-wrap');
+              const card = wrap ? wrap.querySelector('.sn-vid-card') : null;
+              const cs = wrap ? getComputedStyle(wrap) : null;
+              return {
+                display: cs ? cs.display : '',
+                wrapH: wrap ? wrap.getBoundingClientRect().height : 0,
+                wrapW: wrap ? wrap.getBoundingClientRect().width : 0,
+                cardW: card ? card.getBoundingClientRect().width : 0,
+                maxH: cs ? cs.maxHeight : '',
+              };
+            }""")
+            t(f"§58.2 编辑态平铺视频外层为 block 且高度正常（无 26px 胶囊重叠与 360px 锁宽：{box58}）",
+              box58["display"] == "block" and box58["wrapH"] > 100 and box58["cardW"] >= 400 and box58["maxH"] == "none", box58)
+
+            # 创建默认禁止下载附件的分享链接，在全新无 Cookie 匿名上下文打开
+            sh58 = page.request.post(
+                f"{http_base}/api/notes/{n58_id}/share",
+                data=json.dumps({"expires_in_days": 7, "allow_attachment_download": False}),
+                headers={"Content-Type": "application/json"},
+            ).json()
+            tok58 = sh58.get("token", "")
+            sid58 = sh58.get("id")
+            t("§58.3 生成默认禁止下载附件的分享链接", bool(tok58 and sid58), sh58)
+
+            anon_ctx58 = browser.new_context()
+            anon_p58 = anon_ctx58.new_page()
+            anon_p58.goto(f"{http_base}/share?t={tok58}", wait_until="networkidle")
+            anon_p58.wait_for_selector('.share-content img', timeout=15000)
+            wait(400)
+
+            sh_ui = anon_p58.evaluate("""() => {
+              const img = document.querySelector('.share-content img');
+              const vid = document.querySelector('.share-content video');
+              return {
+                hasHeader: !!document.querySelector('.share-header'),
+                hasMeta: !!document.querySelector('.share-meta'),
+                footer: document.querySelector('.share-footer')?.textContent?.trim() || '',
+                imgSrc: img?.getAttribute('src') || '',
+                imgOk: !!(img && img.complete && img.naturalWidth > 0),
+                vidSrc: vid?.getAttribute('src') || '',
+              };
+            }""")
+            t(f"§58.4 匿名分享页无顶部栏/更新时间、保留底栏、图片正常加载且走 /files/ 端点（{sh_ui}）",
+              (not sh_ui["hasHeader"]) and (not sh_ui["hasMeta"]) and ("Sticky note" in sh_ui["footer"])
+              and sh_ui["imgOk"] and ("/api/share/" in sh_ui["imgSrc"]) and ("/files/" in sh_ui["imgSrc"]), sh_ui)
+
+            # 点击分享页图片 → 打开大图预览，校验高清真实像素宽高缩放（无 transform:scale GPU 拉伸模糊），Esc 关闭
+            anon_p58.locator('.share-content img').first.click()
+            anon_p58.wait_for_selector('.image-viewer .iv-img', timeout=10000)
+            wait(200)
+            iv_before = anon_p58.evaluate("""() => {
+              const img = document.querySelector('.image-viewer .iv-img');
+              return { w: img.getBoundingClientRect().width, tf: img.style.transform || '' };
+            }""")
+            anon_p58.locator('.image-viewer .iv-zoom-in').click()
+            wait(150)
+            iv_after = anon_p58.evaluate("""() => {
+              const img = document.querySelector('.image-viewer .iv-img');
+              return { w: img.getBoundingClientRect().width, tf: img.style.transform || '' };
+            }""")
+            anon_p58.locator('.image-viewer .iv-zoom-reset').click()
+            wait(150)
+            anon_p58.keyboard.press('Escape')
+            wait(200)
+            t(f"§58.5 分享页点击图片打开高清原图预览并按真实像素宽高放大（无 scale 拉伸模糊：{iv_before} -> {iv_after}）",
+              anon_p58.locator('.image-viewer').count() == 0
+              and iv_after["w"] > iv_before["w"]
+              and "scale(" not in iv_after["tf"], (iv_before, iv_after))
+
+            # 平铺视频下载放行（不受文档禁下载约束），普通 PDF 附件返回 403 且弹窗文案为「此文档禁止下载附件。」
+            vid_fn = u_vid["url"].split("/")[-1]
+            pdf_fn = u_pdf["url"].split("/")[-1]
+            r_vid_dl = anon_ctx58.request.get(f"{http_base}/api/share/{tok58}/files/{vid_fn}?download=1")
+            r_vid_rg = anon_ctx58.request.get(f"{http_base}/api/share/{tok58}/files/{vid_fn}?preview=1", headers={"Range": "bytes=0-15"})
+            t("§58.6 匿名分享页平铺视频 Range=206 且允许直接下载=200",
+              r_vid_rg.status == 206 and r_vid_dl.status == 200, (r_vid_rg.status, r_vid_dl.status))
+
+            anon_p58.locator('.share-content .sn-att-pill .sn-att-dl').first.click()
+            anon_p58.wait_for_selector('.el-message-box', timeout=10000)
+            box_txt = anon_p58.locator('.el-message-box').inner_text()
+            t(f"§58.7 禁止下载附件时点击下载弹窗提示「此文档禁止下载附件。」（{box_txt.strip()}）",
+              "此文档禁止下载附件。" in box_txt, box_txt)
+            anon_p58.locator('.el-message-box button:has-text("知道了")').click()
+            wait(200)
+
+            # 登录态进入个人中心 -> 我的分享 -> 核验 5 列 -> 勾选允许下载 -> 不刷新匿名分享页直接下载成功
+            page.goto(f"{http_base}/profile", wait_until="networkidle")
+            page.locator('.profile-sidebar .menu-item:has-text("我的分享")').click()
+            page.wait_for_selector('.profile-shares-panel .shares-table', timeout=10000)
+            wait(300)
+            cols58 = page.evaluate("""() => Array.from(document.querySelectorAll('.profile-shares-panel thead th')).map(el => el.textContent.trim()).filter(Boolean)""")
+            t(f"§58.8 个人中心【我的分享】按顺序呈现 5 列（{cols58}）",
+              cols58 == ["笔记名称", "笔记链接", "到期时间", "附件", "操作"], cols58)
+
+            # 勾选允许下载并实时验证未刷新的匿名分享页即可放行下载（200）
+            page.locator('.profile-shares-panel .el-checkbox').first.click()
+            wait(500)
+            r_pdf_ok = anon_ctx58.request.get(f"{http_base}/api/share/{tok58}/files/{pdf_fn}?download=1&check=1")
+            t("§58.9 【我的分享】勾选允许下载后，未刷新分享页实时生效（check=200）",
+              r_pdf_ok.status == 200, r_pdf_ok.status)
+
+            # 点击取消分享 -> 二次确认 -> 匿名分享立即失效（404）
+            page.locator('.profile-shares-panel .share-revoke-btn').first.click()
+            page.wait_for_selector('.el-message-box', timeout=10000)
+            page.locator('.el-message-box button:has-text("确认取消分享")').click()
+            wait(500)
+            r_revoked = anon_ctx58.request.get(f"{http_base}/api/share/{tok58}")
+            t("§58.10 【我的分享】取消分享后立即失效（匿名访问返回 404）",
+              r_revoked.status == 404, r_revoked.status)
+            anon_ctx58.close()
+        except Exception as ex:
+            t(f"§58 2.7.8-6 分享全媒体与我的分享 E2E 异常: {ex}", False)
+        finally:
+            if n58_id:
+                try:
+                    page.request.delete(f"{http_base}/api/notes/{n58_id}")
+                except Exception:
+                    pass
 
         # 清理 §47/§48 文件夹
         for fid_clean in ([drag48_fid] if drag48_fid else []) + f47_ids:

@@ -1,4 +1,11 @@
 import { sanitizeNoteHtml } from './sanitize'
+import {
+  readAttachmentFromElement,
+  isVideoAttachmentExt,
+  formatAttachmentSize,
+  getAttachmentIconSvg,
+  toAttachmentPreviewUrl
+} from './attachments'
 
 /**
  * notePoster — 笔记导出长图引擎（v2.2.2「导出为长图」）。
@@ -86,6 +93,61 @@ export function posterFilename (title, now = new Date()) {
 }
 
 /**
+ * 附件胶囊静态化（仅改容器副本）：去除 ↓ / ⋮ 交互按钮，保留紧凑单行静态胶囊样式。
+ * @param {HTMLElement} root
+ */
+export function staticizeAttachments (root) {
+  root.querySelectorAll('span[data-type="attachment"]').forEach((el) => {
+    const meta = readAttachmentFromElement(el)
+    if (!meta) return
+    el.innerHTML = ''
+    if (isVideoAttachmentExt(meta.ext) && meta.display === 'block') {
+      el.className = 'poster-video-card'
+      el.setAttribute('data-poster-video-src', toAttachmentPreviewUrl(meta.src))
+      const cardWidth = meta.width ? Math.min(meta.width, POSTER_CONTENT_WIDTH) : Math.min(560, POSTER_CONTENT_WIDTH)
+      const stageHeight = Math.max(120, Math.round((cardWidth * 9) / 16))
+      el.style.width = `${cardWidth}px`
+      el.style.height = 'auto'
+      el.style.maxHeight = 'none'
+
+      const stage = document.createElement('span')
+      stage.className = 'poster-vid-stage'
+      stage.style.height = `${stageHeight}px`
+      const play = document.createElement('span')
+      play.className = 'poster-vid-play'
+      play.innerHTML = '<svg viewBox="0 0 24 24" width="26" height="26" fill="currentColor" aria-hidden="true"><polygon points="8 5 19 12 8 19 8 5"/></svg>'
+      stage.appendChild(play)
+
+      const bar = document.createElement('span')
+      bar.className = 'poster-vid-footer'
+      const name = document.createElement('span')
+      name.className = 'poster-vid-name'
+      name.textContent = meta.name
+      const sub = document.createElement('span')
+      sub.className = 'poster-vid-sub'
+      sub.textContent = formatAttachmentSize(meta.size)
+      bar.append(name, sub)
+
+      el.append(stage, bar)
+      return
+    }
+    el.className = 'poster-attachment-pill'
+    const ic = document.createElement('span')
+    ic.className = 'poster-att-ic'
+    ic.innerHTML = getAttachmentIconSvg(meta.ext)
+    const name = document.createElement('span')
+    name.className = 'poster-att-name'
+    name.textContent = meta.name
+    const size = document.createElement('span')
+    size.className = 'poster-att-size'
+    size.textContent = `· ${formatAttachmentSize(meta.size)}`
+    el.append(ic, name, size)
+  })
+  // 防御性清理可能残留的交互按钮与 <video>
+  root.querySelectorAll('.sn-att-btn, .sn-att-dl, .sn-att-more, .sn-vid-bar, .sn-vid-resize-handle, video').forEach((node) => node.remove())
+}
+
+/**
  * 任务清单 checkbox 静态化（仅改容器副本，不动笔记数据）。
  * 原生 input 在 foreignObject 内跨内核渲染不稳，替换为纯 DOM 方框。
  * @param {HTMLElement} root
@@ -112,6 +174,71 @@ export function absolutizeImages (root) {
       img.setAttribute('src', new URL(src, window.location.href).href)
     } catch { /* 非法 URL 保留原样，由捕获层 fallback */ }
   })
+}
+
+/** 抓取平铺视频首帧为静态 PNG/JPEG dataURL（超时或解码失败优雅降级为纯色视频封面占位） */
+function captureVideoFrameDataUrl (src, timeoutMs = 2500) {
+  if (!src || typeof document === 'undefined') return Promise.resolve('')
+  return new Promise((resolve) => {
+    let settled = false
+    const done = (val) => {
+      if (settled) return
+      settled = true
+      clearTimeout(timer)
+      try { video.pause(); video.removeAttribute('src'); video.load() } catch { /* ignore */ }
+      resolve(val)
+    }
+    const timer = setTimeout(() => done(''), timeoutMs)
+    const video = document.createElement('video')
+    video.muted = true
+    video.playsInline = true
+    video.preload = 'auto'
+    video.crossOrigin = 'anonymous'
+    const draw = () => {
+      try {
+        const w = video.videoWidth
+        const h = video.videoHeight
+        if (!w || !h) return done('')
+        const canvas = document.createElement('canvas')
+        canvas.width = w
+        canvas.height = h
+        const ctx = canvas.getContext('2d')
+        if (!ctx) return done('')
+        ctx.drawImage(video, 0, 0, w, h)
+        done(canvas.toDataURL('image/jpeg', 0.86))
+      } catch {
+        done('')
+      }
+    }
+    video.addEventListener('loadeddata', () => {
+      const target = Number.isFinite(video.duration) && video.duration > 0.2 ? 0.1 : 0
+      if (target > 0) {
+        video.addEventListener('seeked', draw, { once: true })
+        try { video.currentTime = target } catch { draw() }
+      } else {
+        draw()
+      }
+    }, { once: true })
+    video.addEventListener('error', () => done(''), { once: true })
+    video.src = src
+  })
+}
+
+export async function hydratePosterVideos (root) {
+  const cards = Array.from(root.querySelectorAll('.poster-video-card[data-poster-video-src]'))
+  if (!cards.length) return
+  await Promise.all(cards.map(async (card) => {
+    const src = card.getAttribute('data-poster-video-src') || ''
+    const dataUrl = await captureVideoFrameDataUrl(src)
+    if (!dataUrl) return
+    const stage = card.querySelector('.poster-vid-stage')
+    if (!stage) return
+    const img = document.createElement('img')
+    img.className = 'poster-vid-thumb'
+    img.src = dataUrl
+    img.alt = ''
+    stage.prepend(img)
+  }))
 }
 
 /**
@@ -192,6 +319,18 @@ const POSTER_CSS = `
 .note-poster .poster-body a{color:#2563eb;text-decoration:none;}
 .note-poster .poster-body hr{border:none;border-top:1px solid #e5e7eb;margin:16px 0;}
 .note-poster .poster-body div[data-youtube-video],.note-poster .poster-body iframe{max-width:100%;}
+.note-poster .poster-body .poster-attachment-pill{display:inline-flex;align-items:center;gap:5px;min-height:26px;height:auto !important;max-height:none !important;max-width:100% !important;padding:3px 9px !important;margin:2px 2px;border:1px solid #d8e1ee;border-radius:6px;background:#f6f8fd;color:#0f172a;font-size:13px;line-height:1.4;vertical-align:middle;white-space:normal !important;}
+.note-poster .poster-body .poster-att-ic{display:inline-flex;align-items:center;color:#475569;flex:0 0 auto;}
+.note-poster .poster-body .poster-att-ic svg{width:14px;height:14px;display:block;}
+.note-poster .poster-body .poster-att-name{min-width:0;flex:0 1 auto;overflow:visible;text-overflow:clip;white-space:normal;overflow-wrap:anywhere;word-break:break-word;font-weight:500;}
+.note-poster .poster-body .poster-att-size{font-size:11.5px;color:#5b6b82;flex:0 0 auto;white-space:nowrap;}
+.note-poster .poster-body .poster-video-card{display:block;width:560px;height:auto !important;max-height:none !important;max-width:100% !important;padding:0 !important;margin:10px 0;border:1px solid #d8e1ee;border-radius:10px;overflow:hidden;background:#0f172a;color:#f8fafc;line-height:1.4;vertical-align:baseline;white-space:normal;}
+.note-poster .poster-body .poster-vid-stage{position:relative;display:flex;align-items:center;justify-content:center;width:100%;aspect-ratio:16/9;background:linear-gradient(135deg,#1e293b 0%,#0f172a 100%);overflow:hidden;}
+.note-poster .poster-body .poster-vid-thumb{position:absolute;inset:0;width:100%;height:100%;object-fit:contain;margin:0;border-radius:0;background:#000000;}
+.note-poster .poster-body .poster-vid-play{position:relative;z-index:1;display:inline-flex;align-items:center;justify-content:center;width:54px;height:54px;border-radius:50%;background:rgba(15,23,42,0.68);border:2px solid rgba(255,255,255,0.86);color:#ffffff;padding-left:3px;}
+.note-poster .poster-body .poster-vid-footer{display:flex;align-items:center;justify-content:space-between;gap:10px;padding:8px 12px;background:#f8fafc;border-top:1px solid #e2e8f0;color:#0f172a;}
+.note-poster .poster-body .poster-vid-name{min-width:0;font-size:13px;font-weight:600;color:#0f172a;overflow:visible;text-overflow:clip;white-space:normal;overflow-wrap:anywhere;word-break:break-word;}
+.note-poster .poster-body .poster-vid-sub{font-size:12px;color:#64748b;flex:0 0 auto;}
 /* 极简代码高亮（GitHub Light 风格子集，覆盖 lowlight 常用 token） */
 .note-poster .hljs-keyword,.note-poster .hljs-selector-tag,.note-poster .hljs-literal,
 .note-poster .hljs-section,.note-poster .hljs-doctag,.note-poster .hljs-type,.note-poster .hljs-name{color:#cf222e;}
@@ -244,8 +383,8 @@ export function applyPreviewMetrics (body, metrics, posterContentWidth = POSTER_
  */
 export function buildPosterElement (opts) {
   const {
-    title, html, updated, created,
-    width = POSTER_WIDTH, withHeader = true, exportAt = new Date(), previewMetrics = null
+    title, html,
+    width = POSTER_WIDTH, withHeader = true, previewMetrics = null
   } = opts
 
   const root = document.createElement('div')
@@ -264,12 +403,7 @@ export function buildPosterElement (opts) {
     const h = document.createElement('div')
     h.className = 'poster-title'
     h.textContent = String(title || '')
-    const meta = document.createElement('div')
-    meta.className = 'poster-meta'
-    const when = updated || created || ''
-    meta.textContent = when ? `更新于 ${when}` : ''
     head.appendChild(h)
-    head.appendChild(meta)
     root.appendChild(head)
   }
 
@@ -279,12 +413,13 @@ export function buildPosterElement (opts) {
   // v2.2.2 R3：按预览实测宽度等比投影（表格列宽 / 图片宽度），无实测则退回 CSS 默认
   applyPreviewMetrics(body, previewMetrics, width - POSTER_PADDING_X * 2)
   staticizeCheckboxes(body)
+  staticizeAttachments(body)
   absolutizeImages(body)
   root.appendChild(body)
 
   const foot = document.createElement('div')
   foot.className = 'poster-foot'
-  foot.textContent = `Sticky note · 导出于 ${formatPosterDate(exportAt)}`
+  foot.textContent = '由 Sticky note 分享'
   root.appendChild(foot)
 
   return root
@@ -334,7 +469,8 @@ export async function exportNotePoster (note, opts = {}) {
   document.body.appendChild(el)
 
   try {
-    // 等样式应用与图片解码（双 rAF 保证 layout 完成）
+    // 等样式应用、平铺视频首帧抓取与图片解码（双 rAF 保证 layout 完成）
+    await hydratePosterVideos(el)
     await new Promise((r) => requestAnimationFrame(() => requestAnimationFrame(r)))
     await waitForImages(el)
 

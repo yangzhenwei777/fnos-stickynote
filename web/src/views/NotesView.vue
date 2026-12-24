@@ -31,6 +31,7 @@
           ref="fileInput"
           type="file"
           accept=".md,.txt,.html,.htm"
+          multiple
           style="display:none"
           @change="handleImportFile"
         >
@@ -260,6 +261,13 @@
                    其余操作收入【更多】下拉；删除确认改用 message.confirm 弹窗 -->
               <div class="view-actions">
                 <el-button
+                  v-if="!isEncryptedLocked && noteAttachmentCount > 0"
+                  class="note-attachments-btn"
+                  @click="openAttachmentsDialog"
+                >
+                  附件 ({{ noteAttachmentCount }})
+                </el-button>
+                <el-button
                   v-if="currentNote.is_encrypted && !encryptUnlocked"
                   type="primary"
                   :icon="View"
@@ -294,42 +302,50 @@
               @keydown.enter.prevent="openTagDialog"
               @keydown.space.prevent="openTagDialog"
             >
-              <span
-                class="note-tag-icon"
-                aria-hidden="true"
-              >
-                <svg
-                  viewBox="0 0 24 24"
-                  width="15"
-                  height="15"
-                  fill="none"
-                  stroke="currentColor"
-                  stroke-width="1.8"
-                  stroke-linecap="round"
-                  stroke-linejoin="round"
-                >
-                  <path d="M9.5 3H4a1 1 0 0 0-1 1v5.5a1 1 0 0 0 .29.71l8.5 8.5a1.5 1.5 0 0 0 2.12 0l4.8-4.8a1.5 1.5 0 0 0 0-2.12l-8.5-8.5A1 1 0 0 0 9.5 3Z" />
-                  <circle
-                    cx="7.25"
-                    cy="7.25"
-                    r="1.15"
-                    fill="currentColor"
-                    stroke="none"
-                  />
-                  <path d="M13.5 3.5l7.2 7.2a1.5 1.5 0 0 1 0 2.12l-4.6 4.6" />
-                </svg>
-              </span>
-              <template v-if="currentTagInput.length">
+              <div class="note-tag-left">
                 <span
-                  v-for="tag in currentTagInput"
-                  :key="tag"
-                  class="note-tag-pill"
-                >{{ tag }}</span>
-              </template>
-              <span
-                v-else
-                class="note-tag-placeholder"
-              >单击以添加标签……</span>
+                  class="note-tag-icon"
+                  aria-hidden="true"
+                >
+                  <svg
+                    viewBox="0 0 24 24"
+                    width="15"
+                    height="15"
+                    fill="none"
+                    stroke="currentColor"
+                    stroke-width="1.8"
+                    stroke-linecap="round"
+                    stroke-linejoin="round"
+                  >
+                    <path d="M9.5 3H4a1 1 0 0 0-1 1v5.5a1 1 0 0 0 .29.71l8.5 8.5a1.5 1.5 0 0 0 2.12 0l4.8-4.8a1.5 1.5 0 0 0 0-2.12l-8.5-8.5A1 1 0 0 0 9.5 3Z" />
+                    <circle
+                      cx="7.25"
+                      cy="7.25"
+                      r="1.15"
+                      fill="currentColor"
+                      stroke="none"
+                    />
+                    <path d="M13.5 3.5l7.2 7.2a1.5 1.5 0 0 1 0 2.12l-4.6 4.6" />
+                  </svg>
+                </span>
+                <template v-if="currentTagInput.length">
+                  <span
+                    v-for="tag in currentTagInput"
+                    :key="tag"
+                    class="note-tag-pill"
+                  >{{ tag }}</span>
+                </template>
+                <span
+                  v-else
+                  class="note-tag-placeholder"
+                >单击以添加标签……</span>
+              </div>
+              <NoteSizeBadge
+                :note-id="currentNote.id"
+                :html="currentNote.content"
+                :locked="isEncryptedLocked"
+                :server-uploads="noteServerUploads"
+              />
             </div>
           </div>
           <div class="view-body">
@@ -395,6 +411,13 @@
               :readonly="previewMode"
               @input="markDirty"
             />
+            <el-button
+              v-if="noteAttachmentCount > 0"
+              class="note-attachments-btn"
+              @click="openAttachmentsDialog"
+            >
+              附件 ({{ noteAttachmentCount }})
+            </el-button>
             <el-button @click="togglePreview">
               {{ previewMode ? '编辑' : '预览' }}
             </el-button>
@@ -409,42 +432,50 @@
             @keydown.enter.prevent="openTagDialog"
             @keydown.space.prevent="openTagDialog"
           >
-            <span
-              class="note-tag-icon"
-              aria-hidden="true"
-            >
-              <svg
-                viewBox="0 0 24 24"
-                width="15"
-                height="15"
-                fill="none"
-                stroke="currentColor"
-                stroke-width="1.8"
-                stroke-linecap="round"
-                stroke-linejoin="round"
-              >
-                <path d="M9.5 3H4a1 1 0 0 0-1 1v5.5a1 1 0 0 0 .29.71l8.5 8.5a1.5 1.5 0 0 0 2.12 0l4.8-4.8a1.5 1.5 0 0 0 0-2.12l-8.5-8.5A1 1 0 0 0 9.5 3Z" />
-                <circle
-                  cx="7.25"
-                  cy="7.25"
-                  r="1.15"
-                  fill="currentColor"
-                  stroke="none"
-                />
-                <path d="M13.5 3.5l7.2 7.2a1.5 1.5 0 0 1 0 2.12l-4.6 4.6" />
-              </svg>
-            </span>
-            <template v-if="currentTagInput.length">
+            <div class="note-tag-left">
               <span
-                v-for="tag in currentTagInput"
-                :key="tag"
-                class="note-tag-pill"
-              >{{ tag }}</span>
-            </template>
-            <span
-              v-else
-              class="note-tag-placeholder"
-            >单击以添加标签……</span>
+                class="note-tag-icon"
+                aria-hidden="true"
+              >
+                <svg
+                  viewBox="0 0 24 24"
+                  width="15"
+                  height="15"
+                  fill="none"
+                  stroke="currentColor"
+                  stroke-width="1.8"
+                  stroke-linecap="round"
+                  stroke-linejoin="round"
+                >
+                  <path d="M9.5 3H4a1 1 0 0 0-1 1v5.5a1 1 0 0 0 .29.71l8.5 8.5a1.5 1.5 0 0 0 2.12 0l4.8-4.8a1.5 1.5 0 0 0 0-2.12l-8.5-8.5A1 1 0 0 0 9.5 3Z" />
+                  <circle
+                    cx="7.25"
+                    cy="7.25"
+                    r="1.15"
+                    fill="currentColor"
+                    stroke="none"
+                  />
+                  <path d="M13.5 3.5l7.2 7.2a1.5 1.5 0 0 1 0 2.12l-4.6 4.6" />
+                </svg>
+              </span>
+              <template v-if="currentTagInput.length">
+                <span
+                  v-for="tag in currentTagInput"
+                  :key="tag"
+                  class="note-tag-pill"
+                >{{ tag }}</span>
+              </template>
+              <span
+                v-else
+                class="note-tag-placeholder"
+              >单击以添加标签……</span>
+            </div>
+            <NoteSizeBadge
+              :note-id="currentNote.id"
+              :html="currentNote.content"
+              :locked="isEncryptedLocked"
+              :server-uploads="noteServerUploads"
+            />
           </div>
 
           <div
@@ -452,14 +483,14 @@
             class="editor-content"
           >
             <TiptapEditor
-              v-if="!previewMode"
+              v-show="!previewMode"
               ref="editorRef"
               v-model="currentNote.content"
               @ready="syncBaselineContent"
               @update:model-value="markDirty"
             />
             <div
-              v-else
+              v-if="previewMode"
               ref="notePreviewContentRef"
               class="note-preview-content"
               @click="openImageViewer"
@@ -620,6 +651,33 @@
     @close="closeNoteContextMenu"
     @command="handleNoteContextCommand"
   />
+  <!-- 2.7.8-2 当前笔记附件列表、异步上传队列与纯前端只读预览中心 -->
+  <NoteAttachmentsDialog
+    v-model="attachmentsDialogVisible"
+    :attachments="noteAttachments"
+    :loading="attachmentsDialogLoading"
+    :editable="!isEncryptedLocked"
+    :read-menu="attachmentReadMenu"
+    @preview="openAttachmentPreview"
+    @download="(item) => triggerAttachmentDownload(item.src, item.name)"
+    @remove-ref="handleRemoveAttachmentRef"
+    @delete-permanent="permanentDeleteAttachment"
+    @menu-action="runAttachmentReadMenuAction"
+  />
+  <AttachmentUploadQueue
+    v-model:collapsed="attachmentQueueCollapsed"
+    :tasks="attachmentUploadTasks"
+    @cancel="attachmentUploadQueue.cancelTask"
+    @retry="attachmentUploadQueue.retryTask"
+    @remove="attachmentUploadQueue.removeTask"
+    @clear-finished="attachmentUploadQueue.clearFinished"
+    @copy-link="attachmentUploadQueue.copyTaskLink"
+  />
+  <AttachmentPreviewHost
+    v-if="attachmentPreviewVisible"
+    v-model:visible="attachmentPreviewVisible"
+    :attachment="attachmentPreviewTarget"
+  />
 </template>
 
 <script setup>
@@ -630,7 +688,14 @@
 import { Plus, Document, EditPen, View, Upload, ArrowLeft, ArrowRight, MoreFilled, Loading } from '@element-plus/icons-vue'
 import { formatDate } from '@/utils/note'
 import { defineAsyncComponent } from 'vue'
-const TiptapEditor = defineAsyncComponent(() => import('@/components/TiptapEditor.vue'))
+import '@/styles/attachment-capsule.css'
+import EditorLoadingPlaceholder from '@/components/EditorLoadingPlaceholder.vue'
+const TiptapEditor = defineAsyncComponent({
+  loader: () => import('@/components/TiptapEditor.vue'),
+  loadingComponent: EditorLoadingPlaceholder,
+  delay: 0
+})
+const AttachmentPreviewHost = defineAsyncComponent(() => import('@/components/attachments/AttachmentPreviewHost.vue'))
 import NoteSidebar from '@/components/NoteSidebar.vue'
 import LockIcon from '@/components/LockIcon.vue'
 import NoteImagePreview from '@/components/NoteImagePreview.vue'
@@ -642,7 +707,11 @@ import ShareDialog from '@/components/ShareDialog.vue'
 import NoteTagDialog from '@/components/NoteTagDialog.vue'
 import NoteContextMenu from '@/components/NoteContextMenu.vue'
 import ViewSearchBar from '@/components/ViewSearchBar.vue'
+import NoteSizeBadge from '@/components/NoteSizeBadge.vue'
+import NoteAttachmentsDialog from '@/components/attachments/NoteAttachmentsDialog.vue'
+import AttachmentUploadQueue from '@/components/attachments/AttachmentUploadQueue.vue'
 import { useNotesView } from '@/composables/useNotesView'
+import { useNoteAttachments } from '@/composables/useNoteAttachments'
 
 // 2.6.4：滚动提示指令——滚动时给容器加 is-scrolling（滚动条淡显），停止 3 秒后移除（隐藏）。
 // 与阅读态大纲（useNotesView outlineScrolling）同口径；列表/查看正文/编辑内容三容器复用。
@@ -689,6 +758,38 @@ const {
   tagDialogVisible, tagSaving, openTagDialog, handleTagDialogConfirm,
   handlePwdSubmit, loadAllNotes, notesRootRef
 } = useNotesView()
+
+const {
+  uploadQueue: attachmentUploadQueue,
+  previewVisible: attachmentPreviewVisible,
+  previewAttachment: attachmentPreviewTarget,
+  openPreview: openAttachmentPreview,
+  dialogVisible: attachmentsDialogVisible,
+  dialogLoading: attachmentsDialogLoading,
+  serverUploads: noteServerUploads,
+  noteAttachments,
+  noteAttachmentCount,
+  openAttachmentsDialog,
+  handleRemoveRef: handleRemoveAttachmentRef,
+  permanentDeleteAttachment,
+  readMenu: attachmentReadMenu,
+  runReadMenuAction: runAttachmentReadMenuAction,
+  triggerAttachmentDownload
+} = useNoteAttachments({
+  currentNote,
+  editMode,
+  previewMode,
+  isEncryptedLocked,
+  editorRef,
+  viewContentRef,
+  notePreviewContentRef,
+  sanitizedContent,
+  previewSanitizedContent,
+  markDirty
+})
+
+const attachmentUploadTasks = attachmentUploadQueue.tasks
+const attachmentQueueCollapsed = attachmentUploadQueue.collapsed
 </script>
 
 <style src="@/styles/notes-view.css" scoped></style>

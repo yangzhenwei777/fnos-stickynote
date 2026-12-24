@@ -34,6 +34,8 @@ const ERROR_RULES = [
   [/already encrypted/i, 400, 'ALREADY_ENCRYPTED', '内容已加密'],
   [/not encrypted/i, 400, 'NOT_ENCRYPTED', '内容未加密'],
   [/file type rejected/i, 400, 'FILE_TYPE_REJECTED', '不支持的文件类型'],
+  [/attachment not found/i, 404, 'ATTACHMENT_NOT_FOUND', '附件不存在'],
+  [/attachment.*referenced|still referenced/i, 409, 'ATTACHMENT_REFERENCED', '该附件仍被其他笔记引用'],
   [/image dimensions exceed limit/i, 400, 'IMAGE_TOO_LARGE_DIM', '图片分辨率过大（单边上限 8192px），已拒绝'],
   [/corrupt or invalid image header/i, 400, 'IMAGE_CORRUPT', '图片文件已损坏或格式异常，已拒绝'],
   [/invalid folder/i, 400, 'INVALID_FOLDER', '文件夹不存在'],
@@ -44,6 +46,7 @@ const ERROR_RULES = [
   [/密码过长/, 400, 'PASSWORD_INVALID', '密码过长'],
   // 导入（ImportNote 绑定）：Go 侧中文文案直接面向用户
   [/仅支持 \.md|导入文件为空|导入文件过大/, 400, '', ''],
+  [/SHARE_NOT_LINKED/, 400, 'SHARE_NOT_LINKED', '请先在「账号与设备」中连接服务端后再管理我的分享'],
   [/no rows|笔记不存在|不存在或不在回收站/i, 404, '', '笔记不存在']
 ]
 
@@ -64,8 +67,12 @@ function toHttpError (config, e) {
   if (!status) status = 500
   const err = new Error(msg)
   err.config = config
+  const respData = code ? { error: userMsg, code } : { error: userMsg }
+  if (structured.ref_count !== undefined) {
+    respData.ref_count = structured.ref_count
+  }
   err.response = {
-    data: code ? { error: userMsg, code } : { error: userMsg },
+    data: respData,
     status, statusText: '', headers: {}, config
   }
   return err
@@ -220,7 +227,52 @@ const ROUTES = [
     if (b.position) await svc().MoveFolder(idOf(m), b.position)
     return { data: { message: '更新成功' } }
   }],
-  ['DELETE', /^\/folders\/(\d+)$/, async m => ({ data: (await svc().DeleteFolder(idOf(m)), { message: '删除成功' }) })]
+  ['DELETE', /^\/folders\/(\d+)$/, async m => ({ data: (await svc().DeleteFolder(idOf(m)), { message: '删除成功' }) })],
+
+  // 2.7.8-2 通用附件管理：列表查询与引用保护删除
+  ['GET', /^\/attachments$/, async (m, c) => {
+    const p = c.params || {}
+    const rawNoteId = p.note_id
+    const noteId = rawNoteId !== undefined && rawNoteId !== null && rawNoteId !== '' && Number.isFinite(Number(rawNoteId))
+      ? Number(rawNoteId)
+      : null
+    const res = await svc().ListAttachments(noteId)
+    const attachments = Array.isArray(res) ? res : (Array.isArray(res?.attachments) ? res.attachments : [])
+    return { data: { attachments } }
+  }],
+  ['DELETE', /^\/attachments\/([^/]+)$/, async (m, c) => {
+    const filename = decodeURIComponent(m[1] || '')
+    const p = c.params || {}
+    const rawExcl = p.exclude_note_id
+    const excludeNoteId = rawExcl !== undefined && rawExcl !== null && rawExcl !== '' && Number.isFinite(Number(rawExcl))
+      ? Number(rawExcl)
+      : null
+    const force = p.force === 1 || p.force === '1' || p.force === true || p.force === 'true'
+    const res = await svc().DeleteAttachment(filename, excludeNoteId, force)
+    if (res && res.conflict) {
+      const err = new Error(res.error || '该附件仍被其他笔记引用')
+      err.data = {
+        status: 409,
+        code: 'ATTACHMENT_REFERENCED',
+        error: res.error || '该附件仍被其他笔记引用',
+        ref_count: Number(res.ref_count || 0)
+      }
+      throw err
+    }
+    return { data: res || { deleted: true, message: '删除成功' } }
+  }],
+  ['GET', /^\/shares$/, async () => ({ data: await svc().ListMyShares() })],
+  ['PATCH', /^\/shares\/(\d+)$/, async (m, c) => {
+    const b = bodyOf(c)
+    return { data: await svc().UpdateMyShare(idOf(m), !!b.allow_attachment_download) }
+  }],
+  ['DELETE', /^\/shares\/(\d+)$/, async (m) => ({ data: await svc().RevokeMyShare(idOf(m)) })],
+  ['POST', /^\/notes\/(\d+)\/share$/, async (m, c) => {
+    const b = bodyOf(c)
+    return { data: await svc().CreateNoteShare(idOf(m), num(b.expires_in_days, 7), !!b.allow_attachment_download), status: 201 }
+  }],
+  ['GET', /^\/notes\/(\d+)\/shares$/, async (m) => ({ data: await svc().ListNoteShares(idOf(m)) })],
+  ['DELETE', /^\/notes\/(\d+)\/shares\/(\d+)$/, async (m) => ({ data: await svc().RevokeNoteShare(idOf(m), Number(m[2])) })]
 ]
 
 // httpErr 构造带 __status 的错误对象；localAdapter 的 catch 据此映射为同构 HTTP 响应。
@@ -264,7 +316,14 @@ async function handleUpload (config) {
   }
   const bytes = new Uint8Array(await file.arrayBuffer())
   const r = await svc().UploadBytes(file.name, Array.from(bytes))
-  return { data: { url: r.url } }
+  const data = { url: r.url }
+  if (r.filename !== undefined) data.filename = r.filename
+  if (r.original_name !== undefined) data.original_name = r.original_name
+  if (r.size !== undefined) data.size = r.size
+  if (r.mime_type !== undefined) data.mime_type = r.mime_type
+  if (r.ext !== undefined) data.ext = r.ext
+  if (r.is_attachment !== undefined) data.is_attachment = r.is_attachment
+  return { data }
 }
 
 export async function localAdapter (config) {

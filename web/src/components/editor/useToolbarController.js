@@ -2,13 +2,16 @@
 // 抽取原则：零行为变化（script 体机械搬移），模板与 scoped 样式原样不动；
 // 图标 IC / 字体常量（模板 v-for 引用）/ ColorPicker 留在 EditorToolbar.vue。
 // 历史修复点注释（v21.85/89/200/220 等）全部原样保留——改动前先读懂，别删。
-import { computed, ref, watch, onMounted, onBeforeUnmount } from 'vue'
+import { computed, ref, watch, inject, onMounted, onBeforeUnmount } from 'vue'
 import { message } from '@/utils/message'
 import { IS_DESKTOP } from '@/api/local/transport'
-import { pickAndUploadImage } from '@/api/local/desktopNativeFile'
+import { pickAndUploadImage, pickAndUploadAttachments } from '@/api/local/desktopNativeFile'
 import { IC } from './icons'
 import { FONTS } from './constants'
 import { uploadAndInsertImageFiles } from './imageUpload'
+import { uploadAttachment } from '@/api/attachments'
+import { classifyUploadFiles } from '@/utils/attachments'
+import { ATTACHMENT_ACTIONS_KEY } from '@/composables/useAttachmentUploadQueue'
 import { getActiveLineHeight, resolveLineHeightPreset } from './lineHeight'
 import {
   hasMultiSelection,
@@ -477,6 +480,68 @@ function handleImageSelect(event) {
   }
 }
 
+// ---- 2.7.8-2 通用附件上传（桌面走原生多选对话框，Web 走队列/回退直传）----
+const attachmentActions = inject(ATTACHMENT_ACTIONS_KEY, null)
+const attachmentInput = ref(null)
+
+async function triggerAttachmentUpload() {
+  if (IS_DESKTOP) {
+    const ed = props.editor
+    if (!ed) return
+    try {
+      const res = await pickAndUploadAttachments()
+      if (!res || res.cancelled) return
+      const uploaded = Array.isArray(res.uploaded) ? res.uploaded : []
+      const failed = Array.isArray(res.failed) ? res.failed : []
+      for (const item of uploaded) {
+        if (item?.url || item?.src) {
+          ed.chain().focus().insertAttachment(item).run()
+        }
+      }
+      if (failed.length) {
+        const first = failed[0]
+        const suffix = failed.length > 1 ? ` 等 ${failed.length} 个文件上传失败` : ` 上传失败：${first?.error || '格式不支持或超限'}`
+        message.warning(`${first?.filename || '附件'}${suffix}`)
+      }
+    } catch (error) {
+      message.errorOnce(error?.response?.data?.error || error?.message || '附件上传失败，请重试')
+      console.error('Native attachment upload error:', error)
+    }
+    return
+  }
+  attachmentInput.value?.click()
+}
+
+async function handleAttachmentSelect(event) {
+  const files = event.target.files ? Array.from(event.target.files) : []
+  event.target.value = ''
+  if (!files.length) return
+  const ed = props.editor
+  const { images, attachments, rejected } = classifyUploadFiles(files)
+  if (images.length && ed) {
+    uploadAndInsertImageFiles(ed, images)
+  }
+  if (attachments.length) {
+    if (typeof attachmentActions?.enqueueFiles === 'function') {
+      attachmentActions.enqueueFiles(attachments)
+    } else if (ed) {
+      for (const file of attachments) {
+        try {
+          const uploaded = await uploadAttachment(file)
+          ed.chain().focus().insertAttachment(uploaded).run()
+        } catch (err) {
+          message.errorOnce(err?.response?.data?.error || err?.message || `附件「${file.name}」上传失败`)
+        }
+      }
+    }
+  }
+  if (rejected.length) {
+    const first = rejected[0]
+    const more = rejected.length > 1 ? ` 等 ${rejected.length} 个文件` : ''
+    message.warning(`${first.reason}（${first.file?.name || '未知文件'}${more}）`)
+  }
+}
+
   return {
     painterActive, togglePainter, clearFormat, insertLink,
     toggleInlineMark, toggleListOrQuote,
@@ -487,6 +552,7 @@ function handleImageSelect(event) {
     alignIcon, applyAlign, currentLineHeight, lineHeightLabel, applyLineHeight,
     canMergeCells, canSplitCell, indent, outdent, tableOp,
     setColor, clearColor, setBgColor, clearBgColor, insertTable, insertTableWithSize,
-    imageInput, triggerImageUpload, handleImageSelect
+    imageInput, triggerImageUpload, handleImageSelect,
+    attachmentInput, triggerAttachmentUpload, handleAttachmentSelect
   }
 }

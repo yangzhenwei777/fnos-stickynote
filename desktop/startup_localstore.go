@@ -13,14 +13,18 @@
 package main
 
 import (
+	"database/sql"
 	"encoding/json"
 	"fmt"
 	"log"
 	"os"
 	"path/filepath"
+	"strings"
+	"time"
 
 	"stickynote/backup"
 	"stickynote/database"
+	"stickynote/syncspec"
 
 	"stickynote-desktop/localauth"
 	"stickynote-desktop/localstore"
@@ -83,6 +87,14 @@ func bootLocalstore(profileDir string) (string, error) {
 	}
 	if err := localauth.EnsureTables(genDB); err != nil {
 		return "", fmt.Errorf("client_profile: %w", err)
+	}
+	// v2.7.8：启动期幂等清洗存量库中非标准格式的时间文本（如 modernc.org/sqlite 历史写入的
+	// "2026-12-24 02:30:09 +0000 UTC" / RFC3339），统一收敛为 YYYY-MM-DD HH:MM:SS UTC，
+	// 确保跨版本保留数据目录升级后 SQL ORDER BY 字典序与服务端完全一致。
+	if n, nerr := normalizeNoteTimestamps(genDB); nerr != nil {
+		log.Printf("[localstore] normalize note timestamps skipped: %v", nerr)
+	} else if n > 0 {
+		log.Printf("[localstore] normalized non-standard timestamps on %d note(s)", n)
 	}
 	// ⭐ v21.212：读回持久化的换代代数（见 sync_bindings.go genEpoch 的定罪）。
 	// 必须在此（EnsureTables 之后、返回之前）：此时 sync_state 已就位，且
@@ -174,3 +186,130 @@ func genHasDB(l localstore.Layout, gen string) bool {
 // minProvisionBytes 首代 provision 最低磁盘余量门槛（对齐 localstore 空间预检量级感受值，
 // 真正强判在 Activate 内按 staging×2+margin 执行，这里只挡明显满盘）。
 const minProvisionBytes = 128 << 20
+
+// parseNonStandardSQLiteTime 解析历史非标准 SQLite 时间文本（Go time.String / RFC3339 等）。
+func parseNonStandardSQLiteTime(raw string) (time.Time, bool) {
+	s := strings.TrimSpace(raw)
+	if s == "" {
+		return time.Time{}, false
+	}
+	// 去除 Go time.Time.String() 可能附带的单调时钟尾缀 " m=+0.001234567"
+	if idx := strings.Index(s, " m="); idx > 0 {
+		s = strings.TrimSpace(s[:idx])
+	}
+	layouts := []string{
+		"2006-01-02 15:04:05.999999999 -0700 MST",
+		"2006-01-02 15:04:05 -0700 MST",
+		time.RFC3339Nano,
+		time.RFC3339,
+		"2006-01-02 15:04:05.999999999-07:00",
+		"2006-01-02 15:04:05-07:00",
+		"2006-01-02T15:04:05",
+		syncspec.SQLiteTimeLayout,
+	}
+	for _, layout := range layouts {
+		if t, err := time.Parse(layout, s); err == nil {
+			return t, true
+		}
+	}
+	return time.Time{}, false
+}
+
+// normalizeNoteTimestamps 幂等清洗 notes 表中长度 > 19 或含 'T' 的非标准时间字符串，
+// 统一改写为 UTC "YYYY-MM-DD HH:MM:SS"（与 CURRENT_TIMESTAMP 同形）。
+// 遵循 MaxOpenConns(2) 纪律：先读全并关闭游标，再在单事务内批量写回。
+func normalizeNoteTimestamps(db *sql.DB) (int, error) {
+	rows, err := db.Query(`SELECT id,
+		COALESCE(CAST(created_at AS TEXT), ''),
+		COALESCE(CAST(updated_at AS TEXT), ''),
+		COALESCE(CAST(pinned_at AS TEXT), '')
+		FROM notes
+		WHERE length(COALESCE(CAST(created_at AS TEXT), '')) > 19
+		   OR instr(COALESCE(CAST(created_at AS TEXT), ''), 'T') > 0
+		   OR length(COALESCE(CAST(updated_at AS TEXT), '')) > 19
+		   OR instr(COALESCE(CAST(updated_at AS TEXT), ''), 'T') > 0
+		   OR (pinned_at IS NOT NULL AND (length(CAST(pinned_at AS TEXT)) > 19 OR instr(CAST(pinned_at AS TEXT), 'T') > 0))`)
+	if err != nil {
+		return 0, err
+	}
+	type fixRow struct {
+		id        int64
+		createdAt string
+		updatedAt string
+		pinnedAt  string
+		hasPinned bool
+	}
+	var fixes []fixRow
+	for rows.Next() {
+		var id int64
+		var ca, ua, pa string
+		if serr := rows.Scan(&id, &ca, &ua, &pa); serr != nil {
+			rows.Close()
+			return 0, serr
+		}
+		changed := false
+		newCA, newUA, newPA := ca, ua, pa
+		if len(ca) > 19 || strings.Contains(ca, "T") {
+			if t, ok := parseNonStandardSQLiteTime(ca); ok {
+				newCA = syncspec.FormatSQLiteUTC(t)
+				if newCA != ca {
+					changed = true
+				}
+			}
+		}
+		if len(ua) > 19 || strings.Contains(ua, "T") {
+			if t, ok := parseNonStandardSQLiteTime(ua); ok {
+				newUA = syncspec.FormatSQLiteUTC(t)
+				if newUA != ua {
+					changed = true
+				}
+			}
+		}
+		if pa != "" && (len(pa) > 19 || strings.Contains(pa, "T")) {
+			if t, ok := parseNonStandardSQLiteTime(pa); ok {
+				newPA = syncspec.FormatSQLiteUTC(t)
+				if newPA != pa {
+					changed = true
+				}
+			}
+		}
+		if changed {
+			fixes = append(fixes, fixRow{
+				id:        id,
+				createdAt: newCA,
+				updatedAt: newUA,
+				pinnedAt:  newPA,
+				hasPinned: pa != "",
+			})
+		}
+	}
+	rows.Close()
+	if err := rows.Err(); err != nil {
+		return 0, err
+	}
+	if len(fixes) == 0 {
+		return 0, nil
+	}
+	tx, err := db.Begin()
+	if err != nil {
+		return 0, err
+	}
+	defer tx.Rollback()
+	for _, f := range fixes {
+		if f.hasPinned {
+			if _, err := tx.Exec(`UPDATE notes SET created_at = ?, updated_at = ?, pinned_at = ? WHERE id = ?`,
+				f.createdAt, f.updatedAt, f.pinnedAt, f.id); err != nil {
+				return 0, err
+			}
+		} else {
+			if _, err := tx.Exec(`UPDATE notes SET created_at = ?, updated_at = ? WHERE id = ?`,
+				f.createdAt, f.updatedAt, f.id); err != nil {
+				return 0, err
+			}
+		}
+	}
+	if err := tx.Commit(); err != nil {
+		return 0, err
+	}
+	return len(fixes), nil
+}

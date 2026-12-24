@@ -231,7 +231,13 @@ func walkNodes(w *mdWriter, n *xhtml.Node) {
 		}
 		writeImg(src)
 
-	case "span", "mark", "u":
+	case "span":
+		if writeAttachmentMarkdown(w, n) {
+			return
+		}
+		walkChildren(w, n)
+
+	case "mark", "u":
 		// 样式无 MD 对应，直通行内文本
 		walkChildren(w, n)
 

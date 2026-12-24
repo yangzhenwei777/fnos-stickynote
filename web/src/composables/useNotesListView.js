@@ -18,7 +18,7 @@ import { message } from '@/utils/message'
 import { startNoteDragMouseDown, isNoteDragClickSuppressed } from '@/composables/useNoteDragMove'
 import DOMPurify from 'dompurify'
 import { buildSkippedParts, joinSkipped, buildDesktopExportMessage, buildWebExportAllMessage } from '@/utils/exportSummary'
-import { importNoteFile, importNoteNativeDesktop } from '@/composables/useNoteImport'
+import { importNoteFiles, importNotesNativeDesktop } from '@/composables/useNoteImport'
 import { exportNotePoster } from '@/utils/notePoster'
 import { IS_DESKTOP } from '@/api/local/transport'
 import { exportNoteMD, exportNotesZip } from '@/api/local/desktopApi'
@@ -362,25 +362,35 @@ async function createNewNote() {
   }
 }
 
+async function applyListImportResult(result) {
+  if (!result || result.cancelled || !result.imported?.length) return
+  if (result.imported.length === 1 && (!result.failed || result.failed.length === 0)) {
+    router.push({ path: '/', query: { note_id: result.imported[0].id } })
+    return
+  }
+  await Promise.all([
+    loadNotes(),
+    loadTags(),
+    folderStore.loadFolders()
+  ])
+}
+
 async function triggerImport() {
   if (!IS_DESKTOP) {
     fileInput.value?.click()
     return
   }
-  const data = await importNoteNativeDesktop(activeTag.value ? undefined : folderStore.listParam)
-  if (data) router.push({ path: '/', query: { note_id: data.id } })
+  const result = await importNotesNativeDesktop(activeTag.value ? undefined : folderStore.listParam)
+  await applyListImportResult(result)
 }
 
 async function handleImportFile(e) {
-  const file = e.target.files?.[0]
+  const files = Array.from(e?.target?.files || []).filter(Boolean)
   try {
-    // v21.166 计划项4：改复用共用底层（原为手写重复实现，与阅读页分叉）。
-    // 返回体校验/提示/错误处理统一在 importNoteFile 内，网格页只保留交互差异（跳转）。
-    //
-    // ⭐ v21.213（211b 实机：导入的笔记一律落到「我的笔记」）：传入当前所在文件夹
-    // `folderStore.listParam`（'all' 时为 undefined = 不指定文件夹）。
-    const data = await importNoteFile(file, activeTag.value ? undefined : folderStore.listParam)
-    if (data) router.push({ path: '/', query: { note_id: data.id } })
+    if (!files.length) return
+    // 批量导入复用共用底层（单篇成功保持原跳转；多篇或部分失败留在列表统一刷新一次）。
+    const result = await importNoteFiles(files, activeTag.value ? undefined : folderStore.listParam)
+    await applyListImportResult(result)
   } finally {
     if (fileInput.value) fileInput.value.value = ''
   }

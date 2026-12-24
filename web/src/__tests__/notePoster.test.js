@@ -114,21 +114,21 @@ describe('waitForImages — 图片解码等待', () => {
 })
 
 describe('buildPosterElement — 海报容器拼装', () => {
-  it('含头部（标题+日期）、正文、页脚，默认宽 800', () => {
+  it('含头部（仅标题，无更新时间）、正文、页脚「由 Sticky note 分享」，默认宽 800', () => {
     const el = buildPosterElement({
       title: 'T1', html: '<p>正文</p>',
       updated: '2026-10-28 09:05', created: '2026-10-27 08:00'
     })
     expect(el.style.width).toBe(`${POSTER_WIDTH}px`)
     expect(el.querySelector('.poster-title').textContent).toBe('T1')
-    expect(el.querySelector('.poster-meta').textContent).toContain('2026-10-28 09:05')
+    expect(el.querySelector('.poster-meta')).toBeNull()
     expect(el.querySelector('.poster-body').innerHTML).toContain('正文')
-    expect(el.querySelector('.poster-foot').textContent).toContain('Sticky note')
+    expect(el.querySelector('.poster-foot').textContent).toBe('由 Sticky note 分享')
     expect(el.querySelector('style').textContent).toContain('.note-poster')
   })
-  it('无更新时间时回退创建时间', () => {
+  it('无论是否传入日期均不渲染更新时间节点', () => {
     const el = buildPosterElement({ title: 'T', html: '<p>x</p>', updated: '', created: '2026-01-02 03:04' })
-    expect(el.querySelector('.poster-meta').textContent).toContain('2026-01-02 03:04')
+    expect(el.querySelector('.poster-meta')).toBeNull()
   })
   it('withHeader=false 不渲染头部', () => {
     const el = buildPosterElement({ title: 'T', html: '<p>x</p>', withHeader: false })

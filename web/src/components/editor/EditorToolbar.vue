@@ -352,6 +352,16 @@
     </button>
     <button
       class="tb-btn"
+      title="插入附件"
+      @click="triggerAttachmentUpload"
+    >
+      <span
+        class="tb-ic"
+        v-html="IC.attachment"
+      />
+    </button>
+    <button
+      class="tb-btn"
       :class="{ active: editor.isActive('blockquote') }"
       title="插入引用 (Ctrl+Shift+B)"
       @mousedown.prevent
@@ -604,6 +614,15 @@
       style="display:none"
       @change="handleImageSelect"
     >
+    <!-- 2.7.8-2：通用非图片附件上传隐藏 file input（支持多选，白名单过滤） -->
+    <input
+      ref="attachmentInput"
+      type="file"
+      :accept="ATTACHMENT_ACCEPT_ATTR"
+      multiple
+      style="display:none"
+      @change="handleAttachmentSelect"
+    >
   </div>
 </template>
 
@@ -617,6 +636,7 @@ import ColorPicker from '../ColorPicker.vue'
 import TableGridPicker from './TableGridPicker.vue'
 import { IC } from './icons'
 import { FONTS, FONT_SIZES, LINE_HEIGHTS } from './constants'
+import { ATTACHMENT_ACCEPT_ATTR } from '@/utils/attachments'
 import { useToolbarController } from './useToolbarController'
 
 const props = defineProps({
@@ -651,7 +671,8 @@ const {
   alignIcon, applyAlign, currentLineHeight, lineHeightLabel, applyLineHeight,
   canMergeCells, canSplitCell, indent, outdent, tableOp,
   setColor, clearColor, setBgColor, clearBgColor, insertTableWithSize,
-  imageInput, triggerImageUpload, handleImageSelect
+  imageInput, triggerImageUpload, handleImageSelect,
+  attachmentInput, triggerAttachmentUpload, handleAttachmentSelect
 } = useToolbarController(props)
 </script>
 

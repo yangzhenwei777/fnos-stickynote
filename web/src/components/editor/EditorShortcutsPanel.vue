@@ -119,7 +119,8 @@ const SHORTCUT_GROUPS = [
     items: [
       { label: '斜杠快捷插入', keys: '行首输入 /' },
       { label: '多选文本', keys: 'Ctrl+拖选 / 双击' },
-      { label: '粘贴为纯文本', keys: 'Ctrl+Shift+V' }
+      { label: '粘贴为纯文本', keys: 'Ctrl+Shift+V' },
+      { label: '粘贴/拖拽上传附件', keys: 'Ctrl+V / 拖拽文件' }
     ]
   }
 ]

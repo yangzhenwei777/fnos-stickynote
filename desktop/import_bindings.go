@@ -22,17 +22,22 @@ import (
 	"fmt"
 	"os"
 	"path/filepath"
+	"strings"
 
 	wailsRuntime "github.com/wailsapp/wails/v2/pkg/runtime"
 
 	"stickynote-desktop/synclocal"
+	"stickynote/app"
 	"stickynote/database"
 	"stickynote/model"
 	"stickynote/notetext"
 )
 
-// openFileDialog 可注入：生产 = Wails 原生打开文件对话框；测试可替身，避免阻塞。
-var openFileDialog = wailsRuntime.OpenFileDialog
+// openFileDialog / openMultipleFilesDialog 可注入：生产 = Wails 原生打开文件对话框；测试可替身，避免阻塞。
+var (
+	openFileDialog          = wailsRuntime.OpenFileDialog
+	openMultipleFilesDialog = wailsRuntime.OpenMultipleFilesDialog
+)
 
 // ErrImportEmpty 导入内容为空（0 字节文件）。
 var ErrImportEmpty = errors.New("导入文件为空")
@@ -204,6 +209,95 @@ func (l *LocalService) PickAndImportNote(folderID *int64) (map[string]any, error
 	}, nil
 }
 
+// PickAndImportNotes 2.7.8-2：桌面端原生多选文件对话框批量导入笔记（.md/.txt/.html/.htm）。
+// 绕开 WebView2 <input type="file" multiple> 模态框关闭时的 MoveFocus 闪退，单文件失败隔离不中断其余文件。
+func (l *LocalService) PickAndImportNotes(folderID *int64) (map[string]any, error) {
+	if l.ctx == nil {
+		return nil, errors.New("DESKTOP_RUNTIME_NOT_READY")
+	}
+	if err := l.ensureFolderUnlocked(folderID); err != nil {
+		return nil, err
+	}
+	paths, err := openMultipleFilesDialog(l.ctx, wailsRuntime.OpenDialogOptions{
+		Title: "导入笔记",
+		Filters: []wailsRuntime.FileFilter{
+			{DisplayName: "笔记文件 (*.md;*.txt;*.html;*.htm)", Pattern: "*.md;*.txt;*.html;*.htm"},
+		},
+	})
+	if err != nil {
+		return nil, err
+	}
+	if len(paths) == 0 {
+		return map[string]any{"cancelled": true}, nil
+	}
+
+	limit := desktopImportSizeLimit()
+	importedNotes := make([]*model.Note, 0, len(paths))
+	failedList := make([]map[string]any, 0)
+	totalImportedImgs := 0
+	totalSkipped := 0
+
+	recordFail := func(filename, reason string) {
+		failedList = append(failedList, map[string]any{
+			"filename": filename,
+			"error":    reason,
+		})
+	}
+
+	for _, inPath := range paths {
+		if inPath == "" {
+			continue
+		}
+		baseName := filepath.Base(inPath)
+		info, serr := os.Lstat(inPath)
+		if serr != nil {
+			recordFail(baseName, fmt.Sprintf("无法读取所选文件：%v", serr))
+			continue
+		}
+		if info.Mode()&os.ModeSymlink != 0 {
+			recordFail(baseName, "不支持导入符号链接文件")
+			continue
+		}
+		if info.IsDir() {
+			recordFail(baseName, "请选择单个笔记文件")
+			continue
+		}
+		if !notetext.AllowedExt(notetext.ExtOf(baseName)) {
+			recordFail(baseName, "仅支持 .md / .txt / .html / .htm 文件")
+			continue
+		}
+		if info.Size() == 0 {
+			recordFail(baseName, ErrImportEmpty.Error())
+			continue
+		}
+		if info.Size() > limit {
+			recordFail(baseName, fmt.Sprintf("导入文件过大，上限 %dMB", limit/(1<<20)))
+			continue
+		}
+		data, rerr := os.ReadFile(inPath)
+		if rerr != nil {
+			recordFail(baseName, fmt.Sprintf("读取导入文件失败：%v", rerr))
+			continue
+		}
+		note, importedImgs, skippedImgs, ierr := l.importNoteWithStats(baseName, data, folderID)
+		if ierr != nil {
+			recordFail(baseName, ierr.Error())
+			continue
+		}
+		importedNotes = append(importedNotes, note)
+		totalImportedImgs += importedImgs
+		totalSkipped += skippedImgs
+	}
+
+	return map[string]any{
+		"cancelled":       false,
+		"imported":        importedNotes,
+		"failed":          failedList,
+		"imported_images": totalImportedImgs,
+		"skipped_images":  totalSkipped,
+	}, nil
+}
+
 // PickAndUploadImage 2.7.3-2：桌面端编辑器原生文件选择对话框插入图片。
 // 同步消除 EditorToolbar <input type="file"> 在 WebView2 159.x 下的同类闪退隐患。
 func (l *LocalService) PickAndUploadImage() (map[string]any, error) {
@@ -222,17 +316,18 @@ func (l *LocalService) PickAndUploadImage() (map[string]any, error) {
 	if inPath == "" {
 		return map[string]any{"cancelled": true}, nil
 	}
-	info, err := os.Stat(inPath)
+	info, err := os.Lstat(inPath)
 	if err != nil {
 		return nil, fmt.Errorf("无法读取所选图片：%w", err)
 	}
-	if info.IsDir() || info.Size() == 0 {
+	if info.IsDir() || info.Mode()&os.ModeSymlink != 0 || info.Size() == 0 {
 		return nil, errors.New("请选择有效的图片文件")
 	}
-	maxMB := 30
-	if l.uploader != nil && l.uploader.MaxFileMB > 0 {
-		maxMB = l.uploader.MaxFileMB
+	ext := strings.ToLower(filepath.Ext(inPath))
+	if !app.IsAllowedImageExt(ext) {
+		return nil, app.ErrFileTypeRejected
 	}
+	maxMB := l.desktopUploadMaxMB()
 	if info.Size() > int64(maxMB)*1024*1024 {
 		return nil, fmt.Errorf("图片文件过大，上限 %dMB", maxMB)
 	}

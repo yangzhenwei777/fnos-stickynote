@@ -1,8 +1,8 @@
 import { ref } from 'vue'
 import { message } from '@/utils/message'
-import { insertNoteRespectingPin } from '@/utils/note'
+import { insertNoteRespectingPin, splitTags } from '@/utils/note'
 import api from '@/api/request'
-import { pickAndImportNote } from '@/api/local/desktopNativeFile'
+import { pickAndImportNote, pickAndImportNotes } from '@/api/local/desktopNativeFile'
 
 /**
  * isImportedNote — 导入接口返回体形状校验（纵深防御）。
@@ -19,26 +19,7 @@ export function isImportedNote (data) {
   return Number.isFinite(id) && id > 0
 }
 
-/**
- * importNoteFile — 导入的**共用底层**：表单上传 + 返回体校验 + 统一提示。
- *
- * v21.166 计划项 4（双视图去重）：此前网格页 NotesListView.vue **手写了一份
- * 与本文件逐行重复的导入逻辑**（FormData + /notes/import + isImportedNote 校验 +
- * 错误提示 + finally 清 input）。两处同源逻辑分叉，正是「一处修了另一处没修」
- * 的典型温床（205 选中态修复需同时改两处 CSS 即是前车之鉴）。
- *
- * 抽此底层后：两视图共用「上传+校验+提示」，各自只保留**交互差异**
- * （阅读页=写编辑态 currentNote；网格页=跳转到新笔记），语义不再分叉。
- *
- * ⭐ v21.213（211b 实机：导入的笔记一律落到「我的笔记」）：新增 folderId 参数。
- * 导入应当落在**用户发起导入时所在的文件夹**，而不是恒定的「我的笔记」。
- * 通过 FormData 的 `folder_id` 字段传给 transport（Web 端 handler 忽略、桌面端消费）。
- * 省略该参数 ⇒ 不传 ⇒ 两端都保持旧行为（「我的笔记」），**向后兼容**。
- *
- * 返回：导入成功的笔记对象；失败返回 null（提示已由本函数发出）。
- */
-export async function importNoteFile (file, folderId) {
-  if (!file) return null
+function buildImportFormData (file, folderId) {
   const formData = new FormData()
   formData.append('file', file)
   // folder_id 走独立表单字段（multipart body 放不了 JSON 字段；见 transport.folderOfForm）。
@@ -46,6 +27,73 @@ export async function importNoteFile (file, folderId) {
   if (folderId !== undefined && folderId !== null && folderId !== '' && folderId !== 'all' && folderId !== 'default') {
     formData.append('folder_id', String(folderId))
   }
+  return formData
+}
+
+function formatFailedList (failed) {
+  const maxShow = 3
+  const parts = failed.slice(0, maxShow).map((item) => {
+    const name = item?.filename || '未命名文件'
+    const reason = item?.error || '导入失败'
+    return `${name}（${reason}）`
+  })
+  if (failed.length > maxShow) {
+    return `${parts.join('、')} 等 ${failed.length} 篇`
+  }
+  return parts.join('、')
+}
+
+function emitBatchImportSummary ({ imported, failed, skippedImages }) {
+  const okCount = imported.length
+  const failCount = failed.length
+  const skipped = Number(skippedImages || 0)
+
+  if (okCount === 0 && failCount === 0) return
+
+  if (okCount > 0 && failCount === 0) {
+    if (okCount === 1) {
+      if (skipped > 0) {
+        message.warning(`导入成功（其中 ${skipped} 张异常或超限图片已跳过）`)
+      } else {
+        message.success('导入成功')
+      }
+      return
+    }
+    if (skipped > 0) {
+      message.warning(`成功导入 ${okCount} 篇笔记（其中 ${skipped} 张异常或超限图片已跳过）`)
+    } else {
+      message.success(`成功导入 ${okCount} 篇笔记`)
+    }
+    return
+  }
+
+  if (okCount > 0 && failCount > 0) {
+    const total = okCount + failCount
+    const skipPart = skipped > 0 ? `；已跳过 ${skipped} 张异常或超限图片` : ''
+    message.warning(`成功导入 ${okCount}/${total} 篇；失败 ${failCount} 篇：${formatFailedList(failed)}${skipPart}`)
+    return
+  }
+
+  if (failCount === 1) {
+    const first = failed[0]
+    if (first?.filename) {
+      message.error(`导入失败：${first.filename}（${first.error || '导入失败'}）`)
+    } else {
+      message.error(first?.error || '导入失败')
+    }
+    return
+  }
+  message.error(`导入失败（共 ${failCount} 篇）：${formatFailedList(failed)}`)
+}
+
+/**
+ * importNoteFile — 单文件导入共用底层（保持向后兼容）。
+ *
+ * 返回：导入成功的笔记对象；失败返回 null（提示已由本函数发出）。
+ */
+export async function importNoteFile (file, folderId) {
+  if (!file) return null
+  const formData = buildImportFormData(file, folderId)
   try {
     const { data } = await api.post('/notes/import', formData, {
       headers: { 'Content-Type': 'multipart/form-data' }
@@ -65,6 +113,46 @@ export async function importNoteFile (file, folderId) {
     message.error(e.response?.data?.error || '导入失败')
     return null
   }
+}
+
+/**
+ * importNoteFiles — 多文件顺序批量导入：
+ * - 单篇失败隔离，绝不中断后续文件导入；
+ * - 整批结束后仅发出 1 条汇总提示（全部成功 / 部分失败 / 全部失败）。
+ */
+export async function importNoteFiles (files, folderId) {
+  const list = Array.from(files || []).filter(Boolean)
+  if (!list.length) {
+    return { imported: [], failed: [], skippedImages: 0, cancelled: true }
+  }
+
+  const imported = []
+  const failed = []
+  let skippedImages = 0
+
+  for (const file of list) {
+    const filename = file?.name || '未命名文件'
+    try {
+      const formData = buildImportFormData(file, folderId)
+      const { data } = await api.post('/notes/import', formData, {
+        headers: { 'Content-Type': 'multipart/form-data' }
+      })
+      if (!isImportedNote(data)) {
+        failed.push({ filename, error: '未返回有效的笔记数据' })
+        continue
+      }
+      imported.push(data)
+      skippedImages += Number(data.skipped_images || 0)
+    } catch (e) {
+      failed.push({
+        filename,
+        error: e?.response?.data?.error || e?.message || '导入失败'
+      })
+    }
+  }
+
+  emitBatchImportSummary({ imported, failed, skippedImages })
+  return { imported, failed, skippedImages, cancelled: false }
 }
 
 export async function importNoteNativeDesktop (folderId) {
@@ -90,30 +178,88 @@ export async function importNoteNativeDesktop (folderId) {
 }
 
 /**
- * useNoteImport — Markdown 文件导入（阅读页 NotesView.vue 专用包装）
- *
- * ⭐ v21.213：新增 `currentFolderId` 形参 —— 阅读页把它接到自己的当前文件夹，
- * 使导入落在用户所在文件夹。省略时行为不变。
+ * importNotesNativeDesktop — 桌面原生多选批量导入（旧桥自动降级单选）。
  */
-export function useNoteImport() {
+export async function importNotesNativeDesktop (folderId) {
+  try {
+    const res = await pickAndImportNotes(folderId)
+    if (!res || res.cancelled) {
+      return { imported: [], failed: [], skippedImages: 0, cancelled: true }
+    }
+    const rawImported = Array.isArray(res.imported)
+      ? res.imported
+      : (res.note ? [res.note] : [])
+    const imported = []
+    const failed = []
+
+    for (const item of rawImported) {
+      if (isImportedNote(item)) {
+        imported.push(item)
+      } else {
+        failed.push({
+          filename: item?.filename || item?.title || '未命名文件',
+          error: '未返回有效的笔记数据'
+        })
+      }
+    }
+    if (Array.isArray(res.failed)) {
+      for (const f of res.failed) {
+        failed.push({
+          filename: f?.filename || '未命名文件',
+          error: f?.error || '导入失败'
+        })
+      }
+    }
+    const skippedImages = Number(res.skipped_images ?? res.skippedImages ?? 0) || 0
+
+    if (imported.length === 0 && failed.length === 0) {
+      const fallbackFailed = [{ filename: '', error: '未返回有效的笔记数据' }]
+      emitBatchImportSummary({ imported: [], failed: fallbackFailed, skippedImages: 0 })
+      return { imported: [], failed: fallbackFailed, skippedImages: 0, cancelled: false }
+    }
+
+    emitBatchImportSummary({ imported, failed, skippedImages })
+    return { imported, failed, skippedImages, cancelled: false }
+  } catch (e) {
+    const errText = e?.response?.data?.error || e?.message || String(e) || '导入失败'
+    message.error(errText)
+    return {
+      imported: [],
+      failed: [{ filename: '', error: errText }],
+      skippedImages: 0,
+      cancelled: false
+    }
+  }
+}
+
+/**
+ * useNoteImport — 文档导入（阅读页 NotesView.vue 专用包装，支持单选/多选批量导入）
+ */
+export function useNoteImport () {
   const fileInput = ref(null)
 
-  async function handleImportFile(e, notes, currentNote, currentTagInput, currentFolderId) {
-    const file = e.target.files?.[0]
-    if (!file) return
+  async function handleImportFile (e, notes, currentNote, currentTagInput, currentFolderId) {
+    const files = Array.from(e?.target?.files || []).filter(Boolean)
+    if (!files.length) return null
     try {
-      const data = await importNoteFile(file, currentFolderId)
-      if (!data) return null
-      insertNoteRespectingPin(notes.value, data)
-      currentNote.value = { ...data }
-      currentTagInput.value = []
-      return data
+      const result = await importNoteFiles(files, currentFolderId)
+      if (!result || !result.imported.length) return result
+      const seen = new Set((notes.value || []).map(n => n?.id))
+      for (const note of result.imported) {
+        if (!note || seen.has(note.id)) continue
+        insertNoteRespectingPin(notes.value, note)
+        seen.add(note.id)
+      }
+      const newest = result.imported[result.imported.length - 1]
+      currentNote.value = { ...newest }
+      currentTagInput.value = splitTags(newest.tags)
+      return result
     } finally {
       if (fileInput.value) fileInput.value.value = ''
     }
   }
 
-  function triggerFileInput() {
+  function triggerFileInput () {
     if (fileInput.value) fileInput.value.click()
   }
 

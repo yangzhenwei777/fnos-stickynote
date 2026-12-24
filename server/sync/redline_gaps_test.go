@@ -23,6 +23,7 @@ import (
 	"github.com/gin-gonic/gin"
 
 	"stickynote/database"
+	"stickynote/model"
 )
 
 // ---------------------------------------------------------------- 红线 4
@@ -97,37 +98,74 @@ func TestSyncUploadRejectsMaliciousFilename(t *testing.T) {
 	}
 }
 
-// TestSyncUploadRejectsBadExtension —— 红线 22 反向用例②：白名单外扩展名必须 400。
+// TestSyncUploadRejectsBadExtension —— 红线 22 反向用例②：白名单外高风险扩展名必须 400。
 func TestSyncUploadRejectsBadExtension(t *testing.T) {
 	r, dir := uploadEngine(t)
 	for _, name := range []string{
 		"11111111-1111-1111-1111-111111111111.exe",
 		"11111111-1111-1111-1111-111111111111.svg",
 		"11111111-1111-1111-1111-111111111111.html",
-		"11111111-1111-1111-1111-111111111111.pdf",
+		"11111111-1111-1111-1111-111111111111.js",
+		"11111111-1111-1111-1111-111111111111.docm",
 	} {
 		w := doSyncUpload(t, r, name, syncPNG("x", 2), "")
 		if w.Code != http.StatusBadRequest {
 			t.Fatalf("红线22：坏扩展名 %q 应 400，得到 %d: %s", name, w.Code, w.Body.String())
 		}
 	}
+	// PNG 内容伪装 .pdf 也必须被 magic 校验拦截
+	w := doSyncUpload(t, r, "11111111-1111-1111-1111-111111111111.pdf", syncPNG("x", 2), "")
+	if w.Code != http.StatusBadRequest {
+		t.Fatalf("红线22：PNG 伪装 .pdf 应 400，得到 %d: %s", w.Code, w.Body.String())
+	}
 	if entries, _ := os.ReadDir(dir); len(entries) != 0 {
 		t.Fatalf("红线22：坏扩展名被拒后目录仍残留 %d 个文件", len(entries))
 	}
 }
 
-// TestSyncUploadRejectsOversize —— 红线 22 反向用例③：超大文件。
-// 走 UPLOAD_MAX_MB 配置面（生产可调），压到 1MB 后送 2MB → 400 且不落盘。
+// TestSyncUploadRejectsOversize —— 红线 22 反向用例③：超大文件（走 DB 动态配置 max_attachment_mb）。
+// 压到 1MB 后送 2MB 合法文本附件 → 400 且命中大小限制文案、不落盘；调大到 5MB 后同文件放行。
 func TestSyncUploadRejectsOversize(t *testing.T) {
 	r, dir := uploadEngine(t)
-	t.Setenv("UPLOAD_MAX_MB", "1")
-	big := bytes.Repeat([]byte{0x41}, 2*1024*1024)
-	w := doSyncUpload(t, r, "22222222-2222-2222-2222-222222222222.png", big, "")
-	if w.Code != http.StatusBadRequest {
-		t.Fatalf("红线22：2MB > UPLOAD_MAX_MB=1 应 400，得到 %d: %s", w.Code, w.Body.String())
+	if err := model.SetConfig("max_attachment_mb", "1"); err != nil {
+		t.Fatal(err)
+	}
+	big := bytes.Repeat([]byte("A"), 2*1024*1024)
+	w := doSyncUpload(t, r, "22222222-2222-2222-2222-222222222222.txt", big, "")
+	if w.Code != http.StatusBadRequest || !strings.Contains(w.Body.String(), "文件超过大小限制（1MB）") {
+		t.Fatalf("红线22：2MB > max_attachment_mb=1 应 400 大小超限，得到 %d: %s", w.Code, w.Body.String())
 	}
 	if entries, _ := os.ReadDir(dir); len(entries) != 0 {
 		t.Fatalf("红线22：超大文件被拒后目录仍残留 %d 个文件", len(entries))
+	}
+	// 动态调大至 5MB 后允许落盘
+	if err := model.SetConfig("max_attachment_mb", "5"); err != nil {
+		t.Fatal(err)
+	}
+	w2 := doSyncUpload(t, r, "22222222-2222-2222-2222-222222222222.txt", big, shaHex(big))
+	if w2.Code != http.StatusOK {
+		t.Fatalf("动态调大 max_attachment_mb=5 后 2MB 合法附件应 200，得到 %d: %s", w2.Code, w2.Body.String())
+	}
+}
+
+// TestSyncUploadAcceptsGeneralAttachment —— 通用附件同步上传：支持合法 PDF/TXT 与 original_name 元数据入库。
+func TestSyncUploadAcceptsGeneralAttachment(t *testing.T) {
+	r, dir := uploadEngine(t)
+	pdfBytes := []byte("%PDF-1.4\n1 0 obj\n<<>>\nendobj\n%%EOF\n")
+	name := "55555555-1111-2222-3333-444444444444.pdf"
+	w := doSyncUpload(t, r, name, pdfBytes, shaHex(pdfBytes))
+	if w.Code != http.StatusOK {
+		t.Fatalf("合法 PDF 同步上传应 200，得到 %d: %s", w.Code, w.Body.String())
+	}
+	rec, err := model.GetUploadRecord(name)
+	if err != nil {
+		t.Fatalf("应落库 uploads 元数据: %v", err)
+	}
+	if !rec.IsAttachment || rec.Ext != ".pdf" || rec.MimeType != "application/pdf" {
+		t.Fatalf("PDF 元数据不符: %+v", rec)
+	}
+	if _, err := os.Stat(filepath.Join(dir, name)); err != nil {
+		t.Fatalf("PDF 文件应落盘: %v", err)
 	}
 }
 

@@ -26,6 +26,15 @@ func stubOpenDialog(t *testing.T, path string, err error) {
 	t.Cleanup(func() { openFileDialog = orig })
 }
 
+func stubOpenMultipleDialog(t *testing.T, paths []string, err error) {
+	t.Helper()
+	orig := openMultipleFilesDialog
+	openMultipleFilesDialog = func(context.Context, wailsRuntime.OpenDialogOptions) ([]string, error) {
+		return paths, err
+	}
+	t.Cleanup(func() { openMultipleFilesDialog = orig })
+}
+
 func TestPickAndImportNoteCancelAndSuccess(t *testing.T) {
 	ls, _ := bootWithLogin(t)
 	ls.ctx = context.Background()
@@ -144,5 +153,87 @@ func TestPickAndImportNote_EmbeddedBase64Images(t *testing.T) {
 	var jcnt int
 	if err := database.DB.QueryRow("SELECT COUNT(*) FROM sync_attachment_journal WHERE status = 'LOCAL'").Scan(&jcnt); err != nil || jcnt != 1 {
 		t.Fatalf("sync_attachment_journal should have 1 LOCAL row, got cnt=%d err=%v", jcnt, err)
+	}
+}
+
+func TestPickAndImportNotes_CancelBatchAndPartialFailure(t *testing.T) {
+	ls, _ := bootWithLogin(t)
+	ls.ctx = context.Background()
+
+	// 1) 取消（空切片）→ cancelled=true
+	stubOpenMultipleDialog(t, nil, nil)
+	resCancel, err := ls.PickAndImportNotes(nil)
+	if err != nil {
+		t.Fatalf("cancel should not error: %v", err)
+	}
+	if resCancel["cancelled"] != true {
+		t.Fatalf("expected cancelled=true, got %#v", resCancel)
+	}
+
+	// 2) 批量导入成功（多文件 + 目标文件夹）
+	f, err := ls.CreateFolder("批量导入夹")
+	if err != nil || f == nil || f.ID == nil {
+		t.Fatalf("CreateFolder: %v", err)
+	}
+	dir := t.TempDir()
+	md1 := filepath.Join(dir, "doc-one.md")
+	txt2 := filepath.Join(dir, "doc-two.txt")
+	if err := os.WriteFile(md1, []byte("# 第一篇\n\n内容 A"), 0600); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(txt2, []byte("第二篇纯文本"), 0600); err != nil {
+		t.Fatal(err)
+	}
+	stubOpenMultipleDialog(t, []string{md1, txt2}, nil)
+	resBatch, err := ls.PickAndImportNotes(f.ID)
+	if err != nil {
+		t.Fatalf("PickAndImportNotes batch: %v", err)
+	}
+	if resBatch["cancelled"] != false {
+		t.Fatalf("expected cancelled=false, got %#v", resBatch)
+	}
+	imported, ok := resBatch["imported"].([]*model.Note)
+	if !ok || len(imported) != 2 {
+		t.Fatalf("expected 2 imported notes, got %#v", resBatch["imported"])
+	}
+	failed, ok := resBatch["failed"].([]map[string]any)
+	if !ok || len(failed) != 0 {
+		t.Fatalf("expected 0 failed, got %#v", resBatch["failed"])
+	}
+	for _, n := range imported {
+		if n.FolderID == nil || *n.FolderID != *f.ID {
+			t.Fatalf("note %s should land in folder %d, got %v", n.Title, *f.ID, n.FolderID)
+		}
+	}
+
+	// 3) 部分失败隔离：混合合法文件、空文件、目录、不支持扩展名 → 合法文件正常导入，失败逐条记录不中止
+	goodHTML := filepath.Join(dir, "valid.html")
+	emptyMD := filepath.Join(dir, "empty.md")
+	badExt := filepath.Join(dir, "nope.exe")
+	subDir := filepath.Join(dir, "adir")
+	if err := os.WriteFile(goodHTML, []byte("<p>合法 HTML 内容</p>"), 0600); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(emptyMD, []byte{}, 0600); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(badExt, []byte("MZ"), 0600); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.Mkdir(subDir, 0700); err != nil {
+		t.Fatal(err)
+	}
+	stubOpenMultipleDialog(t, []string{emptyMD, badExt, subDir, goodHTML}, nil)
+	resPartial, err := ls.PickAndImportNotes(nil)
+	if err != nil {
+		t.Fatalf("PickAndImportNotes partial: %v", err)
+	}
+	imp2 := resPartial["imported"].([]*model.Note)
+	fail2 := resPartial["failed"].([]map[string]any)
+	if len(imp2) != 1 || imp2[0].Title != "valid" {
+		t.Fatalf("expected 1 valid imported note, got %#v", imp2)
+	}
+	if len(fail2) != 3 {
+		t.Fatalf("expected 3 failed items, got %#v", fail2)
 	}
 }

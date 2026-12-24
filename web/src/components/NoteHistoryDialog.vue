@@ -83,6 +83,7 @@
             </el-button>
           </div>
           <div
+            ref="historyPreviewRef"
             class="history-preview-content"
             v-html="sanitizedContent"
           />
@@ -90,16 +91,26 @@
       </div>
     </div>
   </el-dialog>
+  <AttachmentPreviewHost
+    v-if="!injectedActions"
+    v-model:visible="localPreviewVisible"
+    :attachment="localPreviewAttachment"
+  />
 </template>
 
 <script setup>
-import { ref, computed } from 'vue'
+import { ref, computed, watch, nextTick, inject, defineAsyncComponent } from 'vue'
 import { ElMessageBox } from 'element-plus'
+import '@/styles/attachment-capsule.css'
 import { getNoteHistory, getNoteHistoryDetail, restoreNoteHistory } from '@/api/history'
 import { sanitizeNoteHtml } from '@/utils/sanitize'
+import { hydrateAttachmentCapsules, triggerAttachmentDownload } from '@/utils/attachments'
+import { ATTACHMENT_ACTIONS_KEY } from '@/composables/useAttachmentUploadQueue'
 import { formatDate } from '@/utils/note'
 import { formatHistorySize, historySourceLabel } from '@/utils/history'
 import { message } from '@/utils/message'
+
+const AttachmentPreviewHost = defineAsyncComponent(() => import('@/components/attachments/AttachmentPreviewHost.vue'))
 
 const props = defineProps({
   modelValue: { type: Boolean, default: false },
@@ -115,8 +126,34 @@ const pageSize = 20
 const encrypted = ref(false)
 const detail = ref(null)
 const restoring = ref(false)
+const historyPreviewRef = ref(null)
+const injectedActions = inject(ATTACHMENT_ACTIONS_KEY, null)
+const localPreviewVisible = ref(false)
+const localPreviewAttachment = ref(null)
 
 const sanitizedContent = computed(() => sanitizeNoteHtml(detail.value?.content || ''))
+
+function openHistoryAttachmentPreview(meta) {
+  if (typeof injectedActions?.openPreview === 'function') {
+    injectedActions.openPreview(meta)
+    return
+  }
+  localPreviewAttachment.value = meta
+  localPreviewVisible.value = true
+}
+
+function hydrateHistoryAttachments() {
+  nextTick(() => {
+    if (!historyPreviewRef.value) return
+    hydrateAttachmentCapsules(historyPreviewRef.value, {
+      mode: 'history',
+      onPreview: openHistoryAttachmentPreview,
+      onDownload: (meta) => triggerAttachmentDownload(meta.src, meta.name)
+    })
+  })
+}
+
+watch(sanitizedContent, hydrateHistoryAttachments)
 
 async function load(p = 1) {
   if (!props.note?.id) return

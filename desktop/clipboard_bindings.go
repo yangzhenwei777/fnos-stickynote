@@ -13,12 +13,13 @@ import (
 
 const maxClipboardFiles = 20
 
-// ClipboardPayload v2.7.5：桌面原生剪贴板读取结果（图片/动图文件、位图或文本）。
+// ClipboardPayload 桌面原生剪贴板读取结果（图片/动图文件、通用附件、位图或文本）。
 type ClipboardPayload struct {
-	Kind         string   `json:"kind"` // "images" | "text" | "empty"
-	URLs         []string `json:"urls,omitempty"`
-	Text         string   `json:"text,omitempty"`
-	SkippedFiles int      `json:"skipped_files,omitempty"`
+	Kind         string          `json:"kind"` // "images" | "attachments" | "mixed" | "text" | "empty"
+	URLs         []string        `json:"urls,omitempty"`
+	Attachments  []*UploadResult `json:"attachments,omitempty"`
+	Text         string          `json:"text,omitempty"`
+	SkippedFiles int             `json:"skipped_files,omitempty"`
 }
 
 // nativeClipboardData 底层平台剪贴板探测结果（供单测注入替身，避免污染宿主机真实剪贴板）。
@@ -43,23 +44,22 @@ func (l *LocalService) ReadClipboardText() (string, error) {
 	return clipboardGetText(l.ctx)
 }
 
-// ReadClipboardPayload v2.7.5：供桌面端编辑器「粘贴」与文件管理器复制动图粘贴调用。
-// 优先检测系统剪贴板中的图片文件列表（CF_HDROP，如资源管理器复制 .gif/.webp/.png）或原始动图/位图；
-// 读取本地文件前强制 os.Lstat 拒绝符号链接/目录、校验扩展名白名单与大小上限，再统一走 UploadBytes。
+// ReadClipboardPayload 供桌面端编辑器「粘贴」与文件管理器复制图片/附件粘贴调用。
+// 优先检测系统剪贴板中的文件列表（CF_HDROP，如资源管理器复制图片或受控非图片附件）或原始动图/位图；
+// 读取本地文件前强制 os.Lstat 拒绝符号链接/目录、严格按白名单拦截 .svg/可执行文件并校验动态大小上限，
+// 再统一走 UploadBytes。
 func (l *LocalService) ReadClipboardPayload() (*ClipboardPayload, error) {
 	if l.ctx == nil {
 		return nil, errors.New("DESKTOP_RUNTIME_NOT_READY")
 	}
-	maxMB := 30
-	if l.uploader != nil && l.uploader.MaxFileMB > 0 {
-		maxMB = l.uploader.MaxFileMB
-	}
+	maxMB := l.desktopUploadMaxMB()
 	maxBytes := int64(maxMB) * 1024 * 1024
 
 	native, _ := clipboardGetNative(maxBytes)
 	if native != nil {
 		if len(native.FilePaths) > 0 && l.uploader != nil {
 			urls := make([]string, 0, len(native.FilePaths))
+			attachments := make([]*UploadResult, 0)
 			skipped := 0
 			limit := len(native.FilePaths)
 			if limit > maxClipboardFiles {
@@ -68,7 +68,7 @@ func (l *LocalService) ReadClipboardPayload() (*ClipboardPayload, error) {
 			}
 			for _, p := range native.FilePaths[:limit] {
 				ext := strings.ToLower(filepath.Ext(p))
-				if _, ok := app.AllowedUploadExts[ext]; !ok {
+				if !app.IsAllowedUploadExt(ext) {
 					skipped++
 					continue
 				}
@@ -87,12 +87,20 @@ func (l *LocalService) ReadClipboardPayload() (*ClipboardPayload, error) {
 					skipped++
 					continue
 				}
-				urls = append(urls, up.URL)
+				if up.IsAttachment {
+					attachments = append(attachments, up)
+				} else {
+					urls = append(urls, up.URL)
+				}
 			}
-			if len(urls) > 0 {
+			switch {
+			case len(urls) > 0 && len(attachments) > 0:
+				return &ClipboardPayload{Kind: "mixed", URLs: urls, Attachments: attachments, SkippedFiles: skipped}, nil
+			case len(urls) > 0:
 				return &ClipboardPayload{Kind: "images", URLs: urls, SkippedFiles: skipped}, nil
-			}
-			if skipped > 0 {
+			case len(attachments) > 0:
+				return &ClipboardPayload{Kind: "attachments", Attachments: attachments, SkippedFiles: skipped}, nil
+			case skipped > 0:
 				return &ClipboardPayload{Kind: "empty", SkippedFiles: skipped}, nil
 			}
 		}

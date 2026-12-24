@@ -1,5 +1,16 @@
 import DOMPurify from 'dompurify'
 import { isUploadUrl, toDisplayUrl } from './uploadUrl'
+import {
+  isValidAttachmentSrc,
+  isVideoAttachmentExt,
+  normalizeUploadStorageSrc,
+  normalizeAttachmentDisplay,
+  normalizeAttachmentWidth,
+  extractFilenameFromUploadUrl,
+  getFileExt,
+  sanitizeAttachmentName,
+  sanitizeAttachmentMime
+} from './attachments'
 import { stripLegacyColWidthArtifacts } from '@/components/editor/tableColWidth'
 import { projectColPercentsInHtml } from './tableColPct'
 
@@ -49,6 +60,62 @@ function getNotePurify() {
         return
       }
       node.setAttribute('src', toDisplayUrl(src))
+    }
+    if (node.tagName === 'SPAN' && (node.getAttribute('data-type') || '').trim() === 'attachment') {
+      const rawSrc = (node.getAttribute('data-attachment-src') || '').trim()
+      if (!isValidAttachmentSrc(rawSrc)) {
+        node.remove()
+        return
+      }
+      const canonical = normalizeUploadStorageSrc(rawSrc)
+      const fallbackName = extractFilenameFromUploadUrl(canonical) || '附件'
+      const safeName = sanitizeAttachmentName(
+        node.getAttribute('data-attachment-name') || node.textContent || '',
+        fallbackName
+      )
+      const rawSize = (node.getAttribute('data-attachment-size') || '').trim()
+      const safeSize = /^\d{1,12}$/.test(rawSize) ? rawSize : '0'
+      const rawExt = (node.getAttribute('data-attachment-ext') || '').trim().toLowerCase()
+      const derivedExt = getFileExt(canonical)
+      const safeExt = rawExt && rawExt === derivedExt ? rawExt : derivedExt
+      const safeMime = sanitizeAttachmentMime(node.getAttribute('data-attachment-mime') || '')
+      const rawDisplay = (node.getAttribute('data-attachment-display') || '').trim().toLowerCase()
+      const safeDisplay = (rawDisplay === 'inline' || rawDisplay === 'block')
+        ? normalizeAttachmentDisplay(rawDisplay, safeExt)
+        : ''
+      const safeWidth = isVideoAttachmentExt(safeExt)
+        ? normalizeAttachmentWidth(node.getAttribute('data-attachment-width'))
+        : null
+
+      const allowedAttAttrs = new Set([
+        'data-type',
+        'data-attachment-src',
+        'data-attachment-name',
+        'data-attachment-size',
+        'data-attachment-ext',
+        'data-attachment-mime',
+        'data-attachment-display',
+        'data-attachment-width'
+      ])
+      if (node.attributes) {
+        for (const attr of Array.from(node.attributes)) {
+          if (!allowedAttAttrs.has(attr.name)) {
+            node.removeAttribute(attr.name)
+          }
+        }
+      }
+      node.setAttribute('data-type', 'attachment')
+      node.setAttribute('data-attachment-src', toDisplayUrl(canonical))
+      node.setAttribute('data-attachment-name', safeName)
+      node.setAttribute('data-attachment-size', safeSize)
+      node.setAttribute('data-attachment-ext', safeExt)
+      node.setAttribute('data-attachment-mime', safeMime)
+      if (safeDisplay) node.setAttribute('data-attachment-display', safeDisplay)
+      else node.removeAttribute('data-attachment-display')
+      if (safeWidth) node.setAttribute('data-attachment-width', String(safeWidth))
+      else node.removeAttribute('data-attachment-width')
+      node.textContent = safeName
+      return
     }
     if (node.tagName === 'INPUT') {
       const isCheckbox = (node.getAttribute('type') || '').toLowerCase() === 'checkbox'

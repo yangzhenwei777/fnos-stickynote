@@ -235,3 +235,75 @@ func GetUploadSHAForTest(name string) string {
 	}
 	return s
 }
+
+// TestGeneralAttachmentSyncEndToEnd 2.7.8-2：非图片通用附件（.pdf + inline 附件胶囊）
+// 完整走通 sync_attachment_journal 预传 → /api/sync/upload 校验落盘 → pull 入队下载 → sha256 校验与篡改自愈。
+func TestGeneralAttachmentSyncEndToEnd(t *testing.T) {
+	ts := newServer(t)
+	a, b := newStore(t), newStore(t)
+	dirA, dirB := t.TempDir(), t.TempDir()
+
+	const pdfName = "11111111-2222-3333-4444-555555555555.pdf"
+	pdfData := []byte("%PDF-1.7\n1 0 obj\n<< /Type /Catalog >>\nendobj\n%%EOF\n")
+	wantSum := sha256.Sum256(pdfData)
+	wantHex := hex.EncodeToString(wantSum[:])
+	writeLocalFile(t, dirA, pdfName, pdfData)
+
+	if _, err := a.Exec(`INSERT OR IGNORE INTO uploads (filename, user_id, size, sha256) VALUES (?, 1, ?, ?)`, pdfName, len(pdfData), wantHex); err != nil {
+		t.Fatal(err)
+	}
+	if err := MarkAttachmentLocal(a, pdfName, wantHex, int64(len(pdfData))); err != nil {
+		t.Fatal(err)
+	}
+	capsule := `<p><span data-type="attachment" data-attachment-src="/uploads/` + pdfName + `" data-attachment-name="manual.pdf" data-attachment-size="50" data-attachment-ext=".pdf" data-attachment-mime="application/pdf">manual.pdf</span></p>`
+	res, err := a.Exec(`INSERT INTO notes (user_id, title, content, content_text, tags, sync_id) VALUES (1, '通用附件笔记', ?, 'manual.pdf', '', 'att-pdf-1')`, capsule)
+	if err != nil {
+		t.Fatal(err)
+	}
+	nid, _ := res.LastInsertId()
+	if _, err := a.Exec(`INSERT INTO note_uploads (note_id, filename) VALUES (?, ?)`, nid, pdfName); err != nil {
+		t.Fatal(err)
+	}
+	if err := EnqueueNoteOp(a, nid, "CREATE"); err != nil {
+		t.Fatal(err)
+	}
+
+	// A 推送：sync_attachment_journal 驱动预传 .pdf → 服务端记录权威 sha256 → 笔记 op ACK
+	if _, err := newAttachWorker(t, a, ts, "devA", dirA).RunOnce(nilCtx()); err != nil {
+		t.Fatalf("A push pdf note: %v", err)
+	}
+	var jStatus string
+	if err := a.QueryRow(`SELECT status FROM sync_attachment_journal WHERE filename = ?`, pdfName).Scan(&jStatus); err != nil || jStatus != "UPLOADED" {
+		t.Fatalf("A journal status want UPLOADED, got %q err=%v", jStatus, err)
+	}
+	if srvSHA := GetUploadSHAForTest(pdfName); srvSHA != wantHex {
+		t.Fatalf("server sha256 want %s, got %s", wantHex, srvSHA)
+	}
+
+	// B 拉取：refs 入 sync_attachments → 下载 + sha256 校验落盘
+	sumB, err := newAttachWorker(t, b, ts, "devB", dirB).RunOnce(nilCtx())
+	if err != nil {
+		t.Fatalf("B pull pdf note: %v", err)
+	}
+	if sumB.Downloaded != 1 {
+		t.Fatalf("B should download 1 pdf attachment, got %+v", sumB)
+	}
+	got, err := os.ReadFile(filepath.Join(dirB, pdfName))
+	if err != nil || string(got) != string(pdfData) {
+		t.Fatalf("B downloaded pdf mismatch: err=%v len=%d", err, len(got))
+	}
+
+	// B 篡改磁盘 pdf → Reverify + 下一轮自动重下复原
+	writeLocalFile(t, dirB, pdfName, []byte("CORRUPTED-PDF"))
+	requeued, err := ReverifyAttachments(b, dirB)
+	if err != nil || requeued != 1 {
+		t.Fatalf("tampered pdf should be requeued: requeued=%d err=%v", requeued, err)
+	}
+	if sum, err := newAttachWorker(t, b, ts, "devB", dirB).RunOnce(nilCtx()); err != nil || sum.Downloaded+sum.Repaired < 1 {
+		t.Fatalf("pdf self-heal run failed: %+v err=%v", sum, err)
+	}
+	got2, err := os.ReadFile(filepath.Join(dirB, pdfName))
+	if err != nil || string(got2) != string(pdfData) {
+		t.Fatalf("pdf self-heal content mismatch: err=%v", err)
+	}
+}

@@ -766,12 +766,12 @@ html[data-theme="dark"] .note-pin-divider {
   vertical-align: -0.14em;
 }
 
-/* v2.7.2 笔记标题栏下方标签行（Joplin 风格：双标签图标 + 单击以添加标签…… / 标签胶囊） */
+/* v2.7.2 笔记标题栏下方标签行（Joplin 风格：双标签图标 + 单击以添加标签…… / 标签胶囊；2.7.8-3 最右固定 NoteSizeBadge） */
 .note-tag-bar {
   display: flex;
   align-items: center;
-  flex-wrap: wrap;
-  gap: 6px;
+  flex-wrap: nowrap;
+  gap: 8px;
   margin-top: 6px;
   padding: 3px 4px;
   border-radius: var(--radius-sm);
@@ -781,6 +781,15 @@ html[data-theme="dark"] .note-pin-divider {
   cursor: pointer;
   user-select: none;
   transition: background-color 0.15s, color 0.15s;
+}
+
+.note-tag-left {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 6px;
+  flex: 1 1 auto;
+  min-width: 0;
 }
 
 .note-tag-bar:hover:not(.is-readonly) {

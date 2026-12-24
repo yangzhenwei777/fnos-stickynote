@@ -114,6 +114,9 @@ func UpdateConfig(c *gin.Context) {
 	if key == "admin_log_retention_days" {
 		model.NotifyAdminLogConfigChanged()
 	}
+	if key == "max_attachment_mb" {
+		model.NotifyUploadConfigChanged()
+	}
 
 	logger.AuditEvent("config_update", c.GetString("username"), c.ClientIP(), "success", key+" = "+val)
 	model.LogAdminAction(c.GetInt64("userID"), c.GetString("username"), "修改配置", key, "", c.ClientIP())
@@ -140,6 +143,7 @@ func isConfigKeyAllowed(key string) bool {
 		"cors_origins":             true,
 		"max_notes_per_user":       true,
 		"max_storage_mb_per_user":  true,
+		"max_attachment_mb":        true, // 单文件附件/图片大小上限（MB，1~512，默认 30）
 		"max_note_content_kb":      true,
 		"trash_retention_days":     true,
 		"allow_register":           true, // 注册开关（v20.8 曾误写 register_enabled 幽灵键导致开关失效）
@@ -175,6 +179,11 @@ func validateConfigValue(key, value string) error {
 		n, err := strconv.Atoi(v)
 		if err != nil || n < 0 || n > 1048576 {
 			return fmt.Errorf("max_storage_mb_per_user 必须是 0~1048576 的整数（0=不限）")
+		}
+	case "max_attachment_mb":
+		n, err := strconv.Atoi(v)
+		if err != nil || n < model.MinUploadMaxMB || n > model.MaxUploadMaxMB {
+			return fmt.Errorf("max_attachment_mb 必须是 %d~%d 的整数（MB）", model.MinUploadMaxMB, model.MaxUploadMaxMB)
 		}
 	case "max_note_content_kb":
 		n, err := strconv.Atoi(v)

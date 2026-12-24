@@ -1,7 +1,18 @@
 <template>
   <div class="admin-container">
     <div class="admin-header">
-      <h2>系统配置</h2>
+      <div class="admin-header-left">
+        <button
+          type="button"
+          class="back-btn"
+          title="返回上一级页面"
+          aria-label="返回上一级页面"
+          @click="goBack"
+        >
+          <el-icon><ArrowLeft /></el-icon>
+        </button>
+        <h2>系统配置</h2>
+      </div>
     </div>
 
     <!-- Desktop table -->
@@ -76,7 +87,7 @@
     <el-dialog
       v-model="editDialogVisible"
       title="编辑配置"
-      :width="isMobile ? '95%' : (editingConfig.key === 'listen_ipv6' ? '480px' : '400px')"
+      :width="isMobile ? '95%' : '400px'"
     >
       <el-form :label-width="isMobile ? 'auto' : '80px'">
         <el-form-item label="配置项">
@@ -87,22 +98,13 @@
         </el-form-item>
         <el-form-item label="说明">
           <el-input
-            v-if="editingConfig.key === 'listen_ipv6'"
-            type="textarea"
-            :rows="3"
-            resize="none"
-            :model-value="editingConfig.description"
-            disabled
-          />
-          <el-input
-            v-else
             :model-value="editingConfig.description"
             disabled
           />
         </el-form-item>
         <el-form-item label="值">
           <el-select
-            v-if="editingConfig.key === 'allow_register' || editingConfig.key === 'share_enabled'"
+            v-if="editingConfig.key === 'share_enabled'"
             v-model="editValue"
           >
             <el-option
@@ -114,26 +116,11 @@
               value="false"
             />
           </el-select>
-          <el-select
-            v-else-if="editingConfig.key === 'listen_ipv6'"
-            v-model="editValue"
-            style="width: 100%"
-            @change="ipv6RiskConfirmed = false"
-          >
-            <el-option
-              label="关闭（仅 IPv4，推荐）"
-              value="false"
-            />
-            <el-option
-              label="开启（同时监听 IPv6）"
-              value="true"
-            />
-          </el-select>
           <el-input-number
-            v-else-if="isHistoryNumericKey(editingConfig.key)"
+            v-else-if="editingConfig.key === 'admin_log_retention_days'"
             :model-value="Number(editValue)"
-            :min="historyInputMin(editingConfig.key)"
-            :max="historyInputMax(editingConfig.key)"
+            :min="0"
+            :max="3650"
             :step="1"
             style="width: 100%"
             @update:model-value="editValue = $event === null ? '' : String($event)"
@@ -144,64 +131,12 @@
           />
         </el-form-item>
       </el-form>
-      <div
-        v-if="editingConfig.key === 'listen_ipv6'"
-        class="ipv6-risk-box"
-        role="alert"
-      >
-        <div class="ipv6-risk-title">
-          <svg
-            class="ipv6-risk-icon"
-            viewBox="0 0 24 24"
-            fill="none"
-            stroke="currentColor"
-            stroke-width="2"
-            stroke-linecap="round"
-            stroke-linejoin="round"
-            aria-hidden="true"
-          >
-            <path d="M10.29 3.86L1.82 18a2 2 0 0 0 1.71 3h16.94a2 2 0 0 0 1.71-3L13.71 3.86a2 2 0 0 0-3.42 0z" />
-            <line
-              x1="12"
-              y1="9"
-              x2="12"
-              y2="13"
-            />
-            <line
-              x1="12"
-              y1="17"
-              x2="12.01"
-              y2="17"
-            />
-          </svg>
-          <span>安全风险提示</span>
-        </div>
-        <ul class="ipv6-risk-list">
-          <li>飞牛统一网关（浏览器 / 飞牛 App / FN Connect）及局域网 IPv4 直连均不依赖此项，保持默认关闭即可正常使用。</li>
-          <li>开启后服务端口将同时监听公网 IPv6，若无防火墙拦截，服务将直接暴露于公网，存在未授权访问、明文流量窃听与暴力破解风险。</li>
-          <li>如确有业务需要，建议配合防火墙限制访问来源、通过反向代理启用 HTTPS，并开启两步验证（2FA）。</li>
-        </ul>
-        <p
-          v-if="editingConfig.value === 'true' && editValue === 'false'"
-          class="ipv6-close-tip"
-        >
-          关闭后将立即停止 IPv6 端口监听（无需重启应用）。若当前正通过 IPv6 地址访问，请改用飞牛网关或 IPv4 地址继续访问。
-        </p>
-        <el-checkbox
-          v-if="needsIPv6RiskConfirm"
-          v-model="ipv6RiskConfirmed"
-          class="ipv6-risk-confirm"
-        >
-          我已了解公网 IPv6 直接暴露端口的安全风险，确认开启
-        </el-checkbox>
-      </div>
       <template #footer>
         <el-button @click="editDialogVisible = false">
           取消
         </el-button>
         <el-button
           type="primary"
-          :disabled="needsIPv6RiskConfirm && !ipv6RiskConfirmed"
           @click="handleEdit"
         >
           保存
@@ -212,24 +147,43 @@
 </template>
 
 <script setup>
-import { ref, computed, onMounted, onUnmounted } from 'vue'
+import { ref, onMounted, onUnmounted } from 'vue'
+import { useRouter } from 'vue-router'
+import { ArrowLeft } from '@element-plus/icons-vue'
 import { getConfigs, updateConfig } from '../../api/config'
 import { message } from '@/utils/message'
 import { useConfigStore } from '@/stores/config'
+
+const router = useRouter()
+
+function goBack () {
+  if (typeof window !== 'undefined' && window.history?.state?.back) {
+    router.back()
+  } else {
+    router.push('/admin-limits')
+  }
+}
+
+// 已在「配额与限额」卡片页集中管理的 10 个配置项，在全部配置项表格前端过滤隐藏（不删库、不改 API）
+const LIMITS_PAGE_KEYS = new Set([
+  'allow_register',
+  'history_max_per_note',
+  'history_max_total_mb',
+  'history_retention_days',
+  'listen_ipv6',
+  'max_note_content_kb',
+  'max_notes_per_user',
+  'max_storage_mb_per_user',
+  'trash_retention_days',
+  'max_attachment_mb'
+])
 
 const configs = ref([])
 const editDialogVisible = ref(false)
 const editingConfig = ref({})
 const editValue = ref('')
-const ipv6RiskConfirmed = ref(false)
 const isMobile = ref(false)
-const config = useConfigStore() // F-6：保存后即时刷新全局应用标题（store.siteTitle），实现「改完即时生效」
-
-const needsIPv6RiskConfirm = computed(() => (
-  editingConfig.value.key === 'listen_ipv6' &&
-  editingConfig.value.value !== 'true' &&
-  editValue.value === 'true'
-))
+const config = useConfigStore() // 保存后即时刷新全局公共配置（store.siteTitle 等）
 
 onMounted(() => {
   checkMobile()
@@ -241,99 +195,44 @@ onUnmounted(() => {
   window.removeEventListener('resize', checkMobile)
 })
 
-function checkMobile() {
+function checkMobile () {
   isMobile.value = window.innerWidth <= 768
 }
 
-async function loadConfigs() {
-  // v21.107 P2-13：补 catch（与 UsersView 同口径）——失败不再卡加载态无提示
+async function loadConfigs () {
   try {
     const { data } = await getConfigs()
-    configs.value = data.configs
+    const raw = Array.isArray(data?.configs) ? data.configs : []
+    configs.value = raw.filter(c => !LIMITS_PAGE_KEYS.has(c?.key))
   } catch (e) {
     message.errorOnce(e.response?.data?.error || '系统配置加载失败')
   }
 }
 
-function formatValue(config) {
-  if (config.key === 'allow_register' || config.key === 'share_enabled') {
-    return config.value === 'true' ? '允许' : '禁止'
+function formatValue (cfg) {
+  if (cfg.key === 'share_enabled') {
+    return cfg.value === 'true' ? '允许' : '禁止'
   }
-  if (config.key === 'listen_ipv6') {
-    return config.value === 'true' ? '开启（已监听 IPv6）' : '关闭（仅 IPv4，推荐）'
-  }
-  if (config.key === 'trash_retention_days') {
-    const n = parseInt(config.value, 10)
-    if (!Number.isFinite(n)) return config.value
+  if (cfg.key === 'admin_log_retention_days') {
+    const n = parseInt(cfg.value, 10)
+    if (!Number.isFinite(n)) return cfg.value
     return n === 0 ? '永久保留' : `${n} 天`
   }
-  if (config.key === 'history_max_per_note') {
-    const n = parseInt(config.value, 10)
-    if (!Number.isFinite(n)) return config.value
-    return n === 0 ? '0 份（已停止生成）' : `${n} 份`
-  }
-  if (config.key === 'history_retention_days') {
-    const n = parseInt(config.value, 10)
-    return Number.isFinite(n) ? `${n} 天` : config.value
-  }
-  if (config.key === 'history_max_total_mb') {
-    const n = parseInt(config.value, 10)
-    return Number.isFinite(n) ? `${n} MB` : config.value
-  }
-  if (config.key === 'admin_log_retention_days') {
-    const n = parseInt(config.value, 10)
-    if (!Number.isFinite(n)) return config.value
-    return n === 0 ? '永久保留' : `${n} 天`
-  }
-  return config.value
+  return cfg.value
 }
 
-function isHistoryNumericKey(key) {
-  return [
-    'history_max_per_note',
-    'history_retention_days',
-    'history_max_total_mb',
-    'admin_log_retention_days',
-  ].includes(key)
-}
-
-function historyInputMin(key) {
-  if (key === 'history_max_per_note') return 0
-  if (key === 'history_retention_days') return 1
-  if (key === 'admin_log_retention_days') return 0
-  return 64
-}
-
-function historyInputMax(key) {
-  if (key === 'history_max_per_note') return 1000
-  if (key === 'history_retention_days') return 3650
-  if (key === 'admin_log_retention_days') return 3650
-  return 102400
-}
-
-function showEditDialog(config) {
-  editingConfig.value = config
-  editValue.value = config.value
-  ipv6RiskConfirmed.value = false
+function showEditDialog (cfg) {
+  editingConfig.value = cfg
+  editValue.value = cfg.value
   editDialogVisible.value = true
 }
 
-async function handleEdit() {
-  if (needsIPv6RiskConfirm.value && !ipv6RiskConfirmed.value) {
-    message.warning('请先勾选确认已了解公网 IPv6 监听的安全风险')
-    return
-  }
+async function handleEdit () {
   try {
     await updateConfig(editingConfig.value.key, editValue.value)
-    if (editingConfig.value.key === 'listen_ipv6') {
-      message.success(editValue.value === 'true' ? '已开启 IPv6 监听（实时生效）' : '已关闭 IPv6 监听（实时生效）')
-    } else {
-      message.success('配置更新成功')
-    }
+    message.success('配置更新成功')
     editDialogVisible.value = false
     loadConfigs()
-    // F-6（Q7 即时生效）：应用标题类配置改完主动刷新公共配置，
-    // 使 store.siteTitle 立即更新，页头/登录页标题无需重登即生效。
     await config.fetchPublicConfig()
   } catch (e) {
     message.error(e.response?.data?.error || '更新失败')
@@ -361,6 +260,43 @@ async function handleEdit() {
 
 .admin-header h2 {
   margin: 0;
+}
+
+.admin-header-left {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+}
+
+.back-btn {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: 32px;
+  height: 32px;
+  padding: 0;
+  border: 1px solid var(--border-color);
+  border-radius: var(--radius-md, 8px);
+  background: var(--bg-secondary, transparent);
+  color: var(--text-primary);
+  cursor: pointer;
+  transition: background-color 0.15s ease, border-color 0.15s ease, color 0.15s ease;
+  flex-shrink: 0;
+}
+
+.back-btn:hover {
+  background: var(--bg-hover, rgba(37, 99, 235, 0.08));
+  border-color: var(--primary-color, #2563eb);
+  color: var(--primary-color, #2563eb);
+}
+
+.back-btn:focus-visible {
+  outline: 2px solid var(--primary-color, #2563eb);
+  outline-offset: 2px;
+}
+
+.back-btn .el-icon {
+  font-size: 16px;
 }
 
 .mobile-card-list {
@@ -402,7 +338,7 @@ async function handleEdit() {
 .config-value {
   color: var(--text-primary);
   font-weight: 500;
-  /* 2.6.5：CORS 等长 URL 串无断点，放不下时允许任意位置折行，避免撑出横向滚动 */
+  /* CORS 等长 URL 串无断点，放不下时允许任意位置折行，避免撑出横向滚动 */
   overflow-wrap: anywhere;
   word-break: break-word;
   max-width: 100%;
@@ -411,63 +347,6 @@ async function handleEdit() {
 .mobile-card-actions {
   display: flex;
   gap: 8px;
-}
-
-.ipv6-risk-box {
-  margin-top: 4px;
-  padding: 12px 14px;
-  border-radius: var(--radius-md, 8px);
-  border: 1px solid rgba(230, 162, 60, 0.45);
-  border-left: 3px solid #e6a23c;
-  background: rgba(230, 162, 60, 0.1);
-  color: var(--text-primary);
-  font-size: 12.5px;
-  line-height: 1.6;
-}
-
-.ipv6-risk-title {
-  display: flex;
-  align-items: center;
-  gap: 6px;
-  font-weight: 600;
-  color: #b88230;
-  margin-bottom: 6px;
-}
-
-.ipv6-risk-icon {
-  width: 15px;
-  height: 15px;
-  flex-shrink: 0;
-  color: #e6a23c;
-}
-
-.ipv6-risk-list {
-  margin: 0;
-  padding-left: 18px;
-  color: var(--text-secondary);
-}
-
-.ipv6-risk-list li + li {
-  margin-top: 4px;
-}
-
-.ipv6-close-tip {
-  margin: 8px 0 0;
-  color: var(--text-secondary);
-}
-
-.ipv6-risk-confirm {
-  margin-top: 10px;
-  height: auto;
-  white-space: normal;
-  align-items: flex-start;
-}
-
-.ipv6-risk-confirm :deep(.el-checkbox__label) {
-  white-space: normal;
-  line-height: 1.45;
-  color: var(--text-primary);
-  font-size: 12.5px;
 }
 
 @media (max-width: 768px) {

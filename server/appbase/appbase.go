@@ -52,7 +52,12 @@ func Prefix(path string, h http.Header) string {
 		"/registerSW.js", "/favicon.svg", "/favicon.png",
 	} {
 		if i := strings.Index(path, anchor); i > 0 {
-			if n := Normalize(path[:i]); n != "" {
+			cand := path[:i]
+			// 2.7.8-5：/api/... 路径本身属于应用内 API，绝不把 /api/... 误当子路径挂载前缀剥离
+			if cand == "/api" || strings.HasPrefix(cand, "/api/") {
+				continue
+			}
+			if n := Normalize(cand); n != "" {
 				return n
 			}
 		}

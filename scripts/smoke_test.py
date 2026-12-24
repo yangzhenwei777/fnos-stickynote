@@ -595,20 +595,28 @@ def main():
         ids = [n.get("id") for n in (j or {}).get("notes", [])]
         check("40 天前删除的笔记重启后仍在回收站（永久保留）", pid in ids, f"ids={ids}")
 
-        # 12.6 env 组合重启：显式 COOKIE_SECURE / 短锁定 / 小上传上限
+        # 12.6 env 组合重启（显式 COOKIE_SECURE / 短锁定）+ 动态 max_attachment_mb 热生效（无需重启）
         stop(srv)
         os.environ["COOKIE_SECURE"] = "true"
         os.environ["LOGIN_LOCK_SECONDS"] = "2"
-        os.environ["UPLOAD_MAX_MB"] = "1"
         srv = start_server(data_dir)
         try:
             s, j, sc_raw, _ = req("POST", "/api/auth/login", {"username": "smoketest", "password": "Passw0rd!2026"}, raw=True)
             check("显式 secure + HTTP 登录响应带 warning", s == 200 and isinstance(j, dict) and bool(j.get("warning")), str(j)[:100])
             at_raw = [c for c in sc_raw.get("__raw__", []) if c.startswith("access_token=")]
             check("显式 secure 时 cookie 带 Secure 属性", bool(at_raw) and "; secure" in at_raw[0].lower(), at_raw[0][:80] if at_raw else "no cookie")
+            # 动态 max_attachment_mb（1~512 MB，默认 30 MB）：非法值 0 / 513 拒 400，改 1 即时拒绝 1.1MB 上传，随后恢复 30
+            s_bad0, j_bad0, _, _ = req("PUT", "/api/configs/max_attachment_mb", {"value": "0"}, cookies=sc)
+            check("max_attachment_mb=0 被拒 400", s_bad0 == 400, f"status={s_bad0} {j_bad0}")
+            s_bad513, j_bad513, _, _ = req("PUT", "/api/configs/max_attachment_mb", {"value": "513"}, cookies=sc)
+            check("max_attachment_mb=513 被拒 400", s_bad513 == 400, f"status={s_bad513} {j_bad513}")
+            s_set1, j_set1, _, _ = req("PUT", "/api/configs/max_attachment_mb", {"value": "1"}, cookies=sc)
+            check("动态设置 max_attachment_mb=1 → 200（无需重启）", s_set1 == 200, f"status={s_set1} {j_set1}")
             big = b"\xff\xd8\xff\xe0" + b"A" * (1100 * 1024)
             s, j = upload_raw("big.jpg", big, sc)
-            check("超限文件被大小上限拒绝", s == 400, f"status={s} {j}")
+            check("超限文件被动态大小上限即时拒绝", s == 400, f"status={s} {j}")
+            s_rst, j_rst, _, _ = req("PUT", "/api/configs/max_attachment_mb", {"value": "30"}, cookies=sc)
+            check("动态恢复 max_attachment_mb=30 → 200", s_rst == 200, f"status={s_rst} {j_rst}")
             for _ in range(5):
                 s, _, _, _ = req("POST", "/api/auth/login", {"username": "smoketest", "password": "wrong-pass-xx"})
             check("连续失败 5 次均 401", s == 401, f"status={s}")
@@ -647,6 +655,7 @@ def main():
         finally:
             for k in ("COOKIE_SECURE", "LOGIN_LOCK_SECONDS", "UPLOAD_MAX_MB"):
                 os.environ.pop(k, None)
+            req("PUT", "/api/configs/max_attachment_mb", {"value": "30"}, cookies=sc)
 
         print("== 13. v18.4 审查修复（配额/唯一管理员/role 校验/搜索正文/404 语义）==")
         # 13.1 每用户笔记配额落地：configs.max_notes_per_user 真正生效，回收站不占配额
@@ -2082,8 +2091,11 @@ def main():
               s == 200 and (j or {}).get("content") == "<p>share-body</p>", f"status={s} {j}")
         s, j, _, _ = req("GET", f"/api/notes/{share_nid}/shares", cookies=sca)
         shares34 = (j or {}).get("shares", [])
-        check("36.4 分享列表 1 条且不回显 token",
-              s == 200 and len(shares34) == 1 and "token" not in shares34[0], f"status={s} {j}")
+        check("36.4 分享列表 1 条且返回所属 token/权限（不暴露 token_hash）",
+              s == 200 and len(shares34) == 1
+              and shares34[0].get("token") == share_token
+              and "allow_attachment_download" in shares34[0]
+              and "token_hash" not in shares34[0], f"status={s} {j}")
         s, j, _, _ = req("DELETE", f"/api/notes/{share_nid}/shares/{share_id}", cookies=sca)
         check("36.5 撤销分享链接", s == 200, f"status={s} {j}")
         s, j, _, _ = req("GET", f"/api/share/{share_token}")
@@ -2458,6 +2470,149 @@ def main():
                   s43_on == 400 and val_after == "false", f"status={s43_on} val={val_after} {j43_on}")
             check("43.5 关闭 listen_ipv6 幂等返回 200",
                   req("PUT", "/api/configs/listen_ipv6", {"value": "false"}, cookies=sca)[0] == 200)
+
+        print("== 44. v2.7.8-2 通用非图片附件上传、安全拦截、下载/预览/Range 206 与附件管理 API ==")
+        # 44.1 上传合法 PDF / TXT / ZIP / MP4 附件，核验返回完整元数据
+        pdf_bytes_44 = b"%PDF-1.4\n1 0 obj\n<< /Type /Catalog >>\nendobj\n%%EOF\n"
+        txt_bytes_44 = "hello general attachment\n第二行中文\n".encode("utf-8")
+        zip_buf_44 = io.BytesIO()
+        with zipfile.ZipFile(zip_buf_44, "w", zipfile.ZIP_DEFLATED) as zf44:
+            zf44.writestr("readme.txt", "zip entry content")
+        zip_bytes_44 = zip_buf_44.getvalue()
+        mp4_bytes_44 = b"\x00\x00\x00\x18ftypisom\x00\x00\x02\x00isomiso2" + (b"\x00" * 256)
+
+        s44_pdf, j44_pdf = upload_raw("设计文档.pdf", pdf_bytes_44, sca)
+        check("44.1 POST /api/upload 上传合法 .pdf → 200 且含附件元数据",
+              s44_pdf == 200 and isinstance(j44_pdf, dict)
+              and j44_pdf.get("is_attachment") is True
+              and j44_pdf.get("ext") == ".pdf"
+              and j44_pdf.get("mime_type") == "application/pdf"
+              and j44_pdf.get("size") == len(pdf_bytes_44)
+              and str(j44_pdf.get("url", "")).startswith("/uploads/"),
+              f"status={s44_pdf} {j44_pdf}")
+
+        s44_txt, j44_txt = upload_raw("notes.txt", txt_bytes_44, sca)
+        check("44.2 POST /api/upload 上传合法 .txt → 200 且 is_attachment=true",
+              s44_txt == 200 and isinstance(j44_txt, dict) and j44_txt.get("is_attachment") is True and j44_txt.get("ext") == ".txt",
+              f"status={s44_txt} {j44_txt}")
+
+        s44_zip, j44_zip = upload_raw("bundle.zip", zip_bytes_44, sca)
+        check("44.3 POST /api/upload 上传合法 .zip → 200 且 is_attachment=true",
+              s44_zip == 200 and isinstance(j44_zip, dict) and j44_zip.get("is_attachment") is True and j44_zip.get("ext") == ".zip",
+              f"status={s44_zip} {j44_zip}")
+
+        s44_mp4, j44_mp4 = upload_raw("clip.mp4", mp4_bytes_44, sca)
+        check("44.4 POST /api/upload 上传合法 .mp4 → 200 且 is_attachment=true",
+              s44_mp4 == 200 and isinstance(j44_mp4, dict) and j44_mp4.get("is_attachment") is True and j44_mp4.get("ext") == ".mp4",
+              f"status={s44_mp4} {j44_mp4}")
+
+        # 44.2 严格拒绝高危/非白名单格式（.svg / .html / .exe / 伪造 .pdf）
+        for bad_name, bad_data in (
+            ("vector.svg", b'<svg xmlns="http://www.w3.org/2000/svg"><script>alert(1)</script></svg>'),
+            ("page.html", b"<html><body><script>alert(1)</script></body></html>"),
+            ("malware.exe", b"MZ\x90\x00\x03\x00\x00\x00"),
+            ("fake.pdf", b"not a real pdf header"),
+        ):
+            sb44, jb44 = upload_raw(bad_name, bad_data, sca)
+            check(f"44.5 严格拒绝 {bad_name} → 400", sb44 == 400, f"status={sb44} {jb44}")
+
+        # 44.3 GET /uploads/:name 默认下载头 + ?preview=1 沙箱 CSP + Range 206（禁用 gzip）
+        cookie_hdr_44 = "; ".join(f"{k}={v}" for k, v in sca.items())
+        if s44_pdf == 200 and j44_pdf.get("url"):
+            st_u, _, _ = raw_get(j44_pdf["url"])
+            check("44.6 未认证访问 /uploads/:name 附件 → 401", st_u == 401, f"status={st_u}")
+
+            st_dl, h_dl, b_dl = raw_get(j44_pdf["url"], {"Cookie": cookie_hdr_44, "Accept-Encoding": "gzip"})
+            check("44.7 GET /uploads/:name 默认返回强制下载头（attachment + octet-stream + nosniff）",
+                  st_dl == 200
+                  and h_dl.get("content-disposition", "").startswith("attachment;")
+                  and h_dl.get("content-type", "").startswith("application/octet-stream")
+                  and h_dl.get("x-content-type-options") == "nosniff"
+                  and "private" in h_dl.get("cache-control", "")
+                  and b_dl == pdf_bytes_44,
+                  f"st={st_dl} ct={h_dl.get('content-type')} cd={h_dl.get('content-disposition')} ce={h_dl.get('content-encoding')}")
+
+            st_pv, h_pv, b_pv = raw_get(j44_pdf["url"] + "?preview=1", {"Cookie": cookie_hdr_44, "Accept-Encoding": "gzip"})
+            csp_pv = h_pv.get("content-security-policy", "")
+            check("44.8 GET /uploads/:name?preview=1 返回沙箱 CSP + inline + 规范 MIME",
+                  st_pv == 200
+                  and "sandbox" in csp_pv and "default-src 'none'" in csp_pv
+                  and h_pv.get("x-content-type-options") == "nosniff"
+                  and h_pv.get("content-disposition", "").startswith("inline;")
+                  and h_pv.get("content-type", "").startswith("application/pdf")
+                  and "content-encoding" not in h_pv
+                  and b_pv == pdf_bytes_44,
+                  f"st={st_pv} csp={csp_pv} ct={h_pv.get('content-type')} ce={h_pv.get('content-encoding')}")
+
+        if s44_mp4 == 200 and j44_mp4.get("url"):
+            st_r, h_r, b_r = raw_get(
+                j44_mp4["url"] + "?preview=1",
+                {"Cookie": cookie_hdr_44, "Range": "bytes=0-15", "Accept-Encoding": "gzip"},
+            )
+            check("44.9 音视频 ?preview=1 支持 Range 206 且不被 gzip 破坏",
+                  st_r == 206
+                  and h_r.get("accept-ranges") == "bytes"
+                  and h_r.get("content-range", "").startswith("bytes 0-15/")
+                  and h_r.get("content-type", "").startswith("video/mp4")
+                  and "content-encoding" not in h_r
+                  and len(b_r) == 16 and b_r == mp4_bytes_44[:16],
+                  f"st={st_r} cr={h_r.get('content-range')} ct={h_r.get('content-type')} ce={h_r.get('content-encoding')} len={len(b_r)}")
+
+        # 44.4 胶囊清洗保留 + Markdown 导出 + GET /api/attachments + DELETE 409 引用保护与强删
+        if s44_pdf == 200 and j44_pdf.get("filename"):
+            pdf_fn = j44_pdf["filename"]
+            pdf_url = j44_pdf["url"]
+            cap_html = (
+                f'<p>含附件正文 '
+                f'<span data-type="attachment" data-attachment-src="{pdf_url}" '
+                f'data-attachment-name="设计文档.pdf" data-attachment-size="{len(pdf_bytes_44)}" '
+                f'data-attachment-ext=".pdf" data-attachment-mime="application/pdf" onclick="alert(1)">设计文档.pdf</span>'
+                f'</p>'
+            )
+            s44_n1, j44_n1, _, _ = req("POST", "/api/notes", {"title": "附件胶囊测试1", "content": cap_html}, cookies=sca)
+            n44_1 = (j44_n1 or {}).get("id")
+            s44_n2, j44_n2, _, _ = req("POST", "/api/notes", {"title": "附件胶囊测试2", "content": cap_html}, cookies=sca)
+            n44_2 = (j44_n2 or {}).get("id")
+            check("44.10 创建含附件胶囊的两篇笔记 → 201", s44_n1 in (200, 201) and s44_n2 in (200, 201) and bool(n44_1) and bool(n44_2))
+
+            s44_g, j44_g, _, _ = req("GET", f"/api/notes/{n44_1}", cookies=sca)
+            g_html = (j44_g or {}).get("content", "")
+            check("44.11 后端清洗保留合法附件胶囊属性并剥除 onclick",
+                  s44_g == 200 and 'data-type="attachment"' in g_html and f'data-attachment-src="{pdf_url}"' in g_html and "onclick" not in g_html.lower(),
+                  g_html[:220])
+
+            s44_exp, _, _, raw_exp = req("GET", f"/api/notes/{n44_1}/export", cookies=sca)
+            exp_md = (raw_exp or b"").decode("utf-8-sig", errors="replace")
+            check("44.12 Markdown 导出将附件胶囊序列化为 [附件：文件名](/uploads/...)",
+                  s44_exp == 200 and f"[附件：设计文档.pdf]({pdf_url})" in exp_md,
+                  exp_md[:200])
+
+            s44_list, j44_list, _, _ = req("GET", f"/api/attachments?note_id={n44_1}", cookies=sca)
+            atts44 = (j44_list or {}).get("attachments") or []
+            hit44 = [a for a in atts44 if a.get("filename") == pdf_fn]
+            check("44.13 GET /api/attachments?note_id=... 返回该笔记引用的附件及 ref_count",
+                  s44_list == 200 and len(hit44) == 1 and hit44[0].get("ref_count", 0) >= 2 and hit44[0].get("original_name") == "设计文档.pdf",
+                  f"status={s44_list} hit={hit44}")
+
+            s44_del1, j44_del1, _, _ = req("DELETE", f"/api/attachments/{pdf_fn}?exclude_note_id={n44_1}", cookies=sca)
+            check("44.14 仍被其他笔记引用时 DELETE /api/attachments/:filename 返回 409 + ref_count",
+                  s44_del1 == 409 and isinstance(j44_del1, dict) and j44_del1.get("ref_count", 0) >= 1,
+                  f"status={s44_del1} {j44_del1}")
+
+            s44_del2, j44_del2, _, _ = req("DELETE", f"/api/attachments/{pdf_fn}?force=1", cookies=sca)
+            check("44.15 DELETE /api/attachments/:filename?force=1 强制删除成功 200",
+                  s44_del2 == 200, f"status={s44_del2} {j44_del2}")
+
+            st_gone, _, _ = raw_get(pdf_url, {"Cookie": cookie_hdr_44})
+            check("44.16 强制删除后文件不可再访问 → 404", st_gone == 404, f"status={st_gone}")
+
+            # 清理其余测试附件与测试笔记
+            for j_clean in (j44_txt, j44_zip, j44_mp4):
+                if isinstance(j_clean, dict) and j_clean.get("filename"):
+                    req("DELETE", f"/api/attachments/{j_clean['filename']}?force=1", cookies=sca)
+            for nid_clean in (n44_1, n44_2):
+                if nid_clean:
+                    req("DELETE", f"/api/notes/{nid_clean}", cookies=sca)
 
     finally:
         for k in ("LOGIN_LOCK_SECONDS",):

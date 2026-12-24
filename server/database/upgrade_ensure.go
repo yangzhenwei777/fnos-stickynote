@@ -216,6 +216,32 @@ func ensureUserTagsTable() error {
 	return nil
 }
 
+// ensureUploadMetaColumns 幂等为 uploads 表补齐通用附件元数据列（零破坏性迁移，历史图片行兼容）。
+func ensureUploadMetaColumns() error {
+	cols := []struct {
+		name string
+		ddl  string
+	}{
+		{"original_name", "ALTER TABLE uploads ADD COLUMN original_name TEXT NOT NULL DEFAULT ''"},
+		{"mime_type", "ALTER TABLE uploads ADD COLUMN mime_type TEXT NOT NULL DEFAULT ''"},
+		{"ext", "ALTER TABLE uploads ADD COLUMN ext TEXT NOT NULL DEFAULT ''"},
+		{"is_attachment", "ALTER TABLE uploads ADD COLUMN is_attachment INTEGER NOT NULL DEFAULT 0"},
+	}
+	for _, col := range cols {
+		has, err := columnExists("uploads", col.name)
+		if err != nil {
+			return err
+		}
+		if !has {
+			if _, err := DB.Exec(col.ddl); err != nil {
+				return fmt.Errorf("failed to add uploads.%s: %w", col.name, err)
+			}
+			logger.Info("Schema patched: uploads.%s added", col.name)
+		}
+	}
+	return nil
+}
+
 func tableExists(table string) (bool, error) {
 	var count int
 	err := DB.QueryRow("SELECT COUNT(*) FROM sqlite_master WHERE type='table' AND name=?", table).Scan(&count)

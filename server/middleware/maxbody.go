@@ -2,7 +2,6 @@ package middleware
 
 import (
 	"net/http"
-	"os"
 	"strconv"
 	"strings"
 	"sync"
@@ -12,27 +11,70 @@ import (
 	"stickynote/model"
 )
 
-// UploadBodyLimit /upload 接口专用 body 上限（v21.107 P1-13）：
-// 历史上 /upload 挂在 16MB 小接口组，而业务上限 UPLOAD_MAX_MB 默认 30MB——
-// 16~30MB 的合法图片在传输层被 MaxBytesReader 直接掐断（v1.0.144 操作逻辑审查实测），
-// 「文件超过大小限制（30MB）」的业务提示永不可达。网关限额取 UPLOAD_MAX_MB + 4MB
-// multipart 编码余量；下限保持 16MB（不低于小接口档位，行为只放宽不收紧）。
+const (
+	uploadBodyMin      = 16 << 20        // 16MB 下限（不低于小接口档位）
+	uploadBodyMax      = 516 << 20       // 512MB 业务上限 + 4MB multipart 编码余量
+	uploadBodyCacheTTL = 5 * time.Second // 配置缓存 TTL
+)
+
+var uploadBodyCache struct {
+	mu      sync.RWMutex
+	expires time.Time
+	limit   int64
+}
+
+func init() {
+	// 通过 model 层回调注册缓存失效钩子，避免 handler -> middleware 循环依赖。
+	model.RegisterUploadConfigListener(invalidateUploadBodyCache)
+}
+
+func invalidateUploadBodyCache() {
+	uploadBodyCache.mu.Lock()
+	uploadBodyCache.expires = time.Time{}
+	uploadBodyCache.mu.Unlock()
+}
+
+// UploadBodyLimit /upload 与 /sync/upload 接口专用动态 body 上限：
+// 读取 configs.max_attachment_mb（1~512MB，默认 30MB）并叠加 4MB multipart 编码余量，
+// 钳制到 [16MB, 516MB]；使用 5 秒缓存，后台改配置时通过 model.NotifyUploadConfigChanged() 立即失效。
 func UploadBodyLimit() int64 {
-	mb := 30
-	if v := strings.TrimSpace(os.Getenv("UPLOAD_MAX_MB")); v != "" {
-		if n, err := strconv.Atoi(v); err == nil && n > 0 {
-			mb = n
-		}
+	now := time.Now()
+	uploadBodyCache.mu.RLock()
+	if now.Before(uploadBodyCache.expires) {
+		l := uploadBodyCache.limit
+		uploadBodyCache.mu.RUnlock()
+		return l
 	}
+	uploadBodyCache.mu.RUnlock()
+
+	uploadBodyCache.mu.Lock()
+	defer uploadBodyCache.mu.Unlock()
+	now = time.Now()
+	if now.Before(uploadBodyCache.expires) {
+		return uploadBodyCache.limit
+	}
+
+	mb := model.GetUploadMaxMB()
 	limit := int64(mb+4) << 20
-	if min := int64(16 << 20); limit < min {
-		limit = min
+	if limit < uploadBodyMin {
+		limit = uploadBodyMin
 	}
+	if limit > uploadBodyMax {
+		limit = uploadBodyMax
+	}
+	uploadBodyCache.limit = limit
+	uploadBodyCache.expires = now.Add(uploadBodyCacheTTL)
 	return limit
 }
 
+// UploadBodySize 上传接口动态请求体上限中间件：每次请求按当前配置计算上限，
+// 而非在路由初始化时静态固化。
 func UploadBodySize() gin.HandlerFunc {
-	return MaxBodySize(UploadBodyLimit())
+	return func(c *gin.Context) {
+		limit := UploadBodyLimit()
+		c.Request.Body = http.MaxBytesReader(c.Writer, c.Request.Body, limit)
+		c.Next()
+	}
 }
 
 // MaxBodySize 限制请求体大小（v21.52 P3 审计修复）。

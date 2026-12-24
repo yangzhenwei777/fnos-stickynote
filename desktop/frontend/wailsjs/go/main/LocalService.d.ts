@@ -35,11 +35,15 @@ export function CreateFolderInParent(arg1:string,arg2:any):Promise<model.Folder>
 
 export function CreateNote(arg1:string,arg2:string,arg3:string,arg4:any):Promise<model.Note>;
 
+export function CreateNoteShare(arg1:number,arg2:number,arg3:boolean):Promise<Record<string, any>>;
+
 export function CreateTag(arg1:string):Promise<string>;
 
 export function DecryptFolder(arg1:number,arg2:string):Promise<number>;
 
 export function DecryptNote(arg1:number,arg2:string):Promise<string>;
+
+export function DeleteAttachment(arg1:string,arg2:any,arg3:boolean):Promise<Record<string, any>>;
 
 export function DeleteFolder(arg1:number):Promise<void>;
 
@@ -71,9 +75,15 @@ export function GetVersion():Promise<string>;
 
 export function ImportNote(arg1:string,arg2:Array<number>,arg3:any):Promise<model.Note>;
 
+export function ListAttachments(arg1:any):Promise<Record<string, any>>;
+
 export function ListFolderUnlockStatus():Promise<Array<number>>;
 
 export function ListFolders():Promise<Array<model.Folder>>;
+
+export function ListMyShares():Promise<Record<string, any>>;
+
+export function ListNoteShares(arg1:number):Promise<Record<string, any>>;
 
 export function ListNotes(arg1:number,arg2:number,arg3:string,arg4:string,arg5:string,arg6:any):Promise<model.NoteListResponse>;
 
@@ -104,6 +114,10 @@ export function OutboxList(arg1:string,arg2:number,arg3:number):Promise<main.Out
 export function PermanentDeleteNote(arg1:number):Promise<Record<string, any>>;
 
 export function PickAndImportNote(arg1:any):Promise<Record<string, any>>;
+
+export function PickAndImportNotes(arg1:any):Promise<Record<string, any>>;
+
+export function PickAndUploadAttachments():Promise<Record<string, any>>;
 
 export function PickAndUploadImage():Promise<Record<string, any>>;
 
@@ -137,6 +151,10 @@ export function RestoreNote(arg1:number):Promise<Record<string, any>>;
 
 export function RevalidateNow():Promise<Record<string, any>>;
 
+export function RevokeMyShare(arg1:number):Promise<Record<string, any>>;
+
+export function RevokeNoteShare(arg1:number,arg2:number):Promise<Record<string, any>>;
+
 export function RevokeTrustedCert(arg1:string):Promise<void>;
 
 export function RuntimeStatus():Promise<Record<string, any>>;
@@ -165,7 +183,11 @@ export function UnlockLocal(arg1:string):Promise<boolean>;
 
 export function UpdateEncrypted(arg1:number,arg2:string,arg3:string,arg4:string,arg5:string,arg6:number):Promise<model.Note>;
 
+export function UpdateMyShare(arg1:number,arg2:boolean):Promise<Record<string, any>>;
+
 export function UpdateNote(arg1:number,arg2:string,arg3:string,arg4:string,arg5:number):Promise<model.Note>;
+
+export function UploadAttachmentBytes(arg1:string,arg2:Array<number>):Promise<main.UploadResult>;
 
 export function UploadBytes(arg1:string,arg2:Array<number>):Promise<main.UploadResult>;
 

@@ -2,6 +2,26 @@
 
 > License note: relicensed from MIT to AGPL-3.0-or-later since 2026-11-06 (`v2.6.4` onward). Releases up to and including `v2.6.3` remain available under the MIT License.
 
+## 2.8.0
+
+### 新增功能
+- **通用非图片附件与纯前端只读预览中心**：支持 24 类常见文档、文本、压缩包与音视频以单行紧凑胶囊插入正文（完整展示文件名且单行不换行），点击即可按需预览 PDF、Markdown、文本/代码、音视频、DOCX/XLSX/PPTX 与 ZIP 目录树，或按原文件名安全下载；支持当前笔记附件弹窗集中查看与引用保护删除。
+- **视频附件默认平铺播放体验**：新插入 `.mp4` / `.mov` / `.webm` 默认平铺展示，支持编辑态拖拽缩放、1X / 1.5X / 2X / 3X 倍速、全屏播放、原文件名一键下载及「收起为胶囊 ↔ 平铺展示」双向切换；导出长图自动抓取首帧渲染 16:9 视频封面。
+- **个人中心【我的分享】与分享附件动态权限（Web + PC 桌面端）**：
+  - 个人中心新增【我的分享】页签，按「笔记名称 · 笔记链接 · 到期时间 · 附件（允许下载复选框） · 操作（取消分享）」5 列集中管理全部生效中分享链接；
+  - 创建分享链接弹框新增「允许下载附件」选项；后台切换附件下载权限实时生效（访客无需刷新分享页面）；
+  - PC 桌面端同步开放「分享链接」创建/撤销与【我的分享】管理。
+- **分享页图片高清大图预览**：分享页点击图片打开全屏高清查看器，采用原图真实像素尺寸渲染缩放（杜绝放大模糊），新增显式放大/缩小/1:1 原图切换、双击缩放与移动端双指捏合，全面兼容桌面与移动端浏览器。
+- **多选批量文档导入（Web + PC 桌面端）**：支持一次选择多个 `.md` / `.html` / `.txt` 文件连续导入并单条汇总结果。
+- **笔记总大小实时徽标**：阅读与编辑态标签栏最右侧实时展示正文、图片与附件占用合计与悬停明细。
+- **动态附件大小上限与「配额与限额」页重构**：新增 `max_attachment_mb`（1~512 MB）后台热生效配置，将 10 项高频配额/历史/开关卡片统一归口至「配额与限额」页；「全部配置项」页左上角新增返回上一级页面箭头按钮。
+
+### 优化与修复
+- **修复分享链接媒体加载**：新增受控分享媒体端点并修复子路径网关锚点冲突，解决分享页图片与视频无法加载问题；平铺视频支持流式播放与下载，未开启附件下载权限时弹窗提示「此文档禁止下载附件。」。
+- **修复桌面端与 Web 端笔记列表排序一致性**：统一全链路 SQLite UTC 时间格式、Pull 透传服务端时间、移动/置顶不再误刷更新时间、ACK 回写权威时间及存量旧库启动自动自愈。
+- **精简分享与导出长图界面及胶囊文件名完整展示**：分享页移除顶部栏与更新时间（保留底栏「由 Sticky note 分享 · 只读」）；导出长图移除更新时间并将底栏统一为「由 Sticky note 分享」，同时解除长图胶囊截断限制，支持超宽文件名自适应软换行完整展示。
+- **性能与稳定性优化**：Element Plus 图标按需注册、代码块复制模块懒加载、编辑/预览切换保留编辑器实例并新增加载占位、并发请求去重与防乱序覆盖、Service Worker 等待型更新保护（编辑中不自动强刷）、自研 Gzip 中间件修复 `HEAD` 协议合规并补齐静态资源 `ETag`。
+
 ## 2.7.7
 
 - Predictable document import titles: Web and desktop imports (`.md` / `.txt` / `.html` / `.htm`) now always default to the filename (without extension) as the note title instead of extracting the first `# ` heading from the body; control-char sanitization, empty-title fallback and the 200-char limit remain unchanged while the full document body is preserved intact.

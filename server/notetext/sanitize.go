@@ -34,10 +34,18 @@ var fontFamilyRe = regexp.MustCompile(`^[\p{Han}A-Za-z0-9 '"_,\-.]+$`)
 // 序列化为 "180,120"）；col 的 width 属性为纯数字。正则钉死值域，杜绝属性位注入。
 // v2.7.4：新增表格合并单元格属性（colspan/rowspan 限 1~99 正整数）与段落行距值域（1~3 间纯数字倍数）。
 var (
-	colwidthAttrRe    = regexp.MustCompile(`^\d{1,5}(,\d{1,5})*$`)
-	plainNumberAttrRe = regexp.MustCompile(`^\d{1,5}$`)
-	tableSpanAttrRe   = regexp.MustCompile(`^[1-9]\d?$`)
-	lineHeightStyleRe = regexp.MustCompile(`^(?:[12](?:\.\d{1,2})?|3(?:\.0{1,2})?)$`)
+	colwidthAttrRe          = regexp.MustCompile(`^\d{1,5}(,\d{1,5})*$`)
+	plainNumberAttrRe       = regexp.MustCompile(`^\d{1,5}$`)
+	tableSpanAttrRe         = regexp.MustCompile(`^[1-9]\d?$`)
+	lineHeightStyleRe       = regexp.MustCompile(`^(?:[12](?:\.\d{1,2})?|3(?:\.0{1,2})?)$`)
+	attachmentTypeAttrRe    = regexp.MustCompile(`^attachment$`)
+	attachmentSrcAttrRe     = regexp.MustCompile(`^/uploads/[0-9a-fA-F-]{36}\.(?:jpg|jpeg|png|apng|gif|webp|pdf|doc|docx|xls|xlsx|ppt|pptx|txt|md|csv|json|xml|yaml|yml|log|zip|7z|rar|mp3|wav|m4a|mp4|mov|webm)$`)
+	attachmentSizeAttrRe    = regexp.MustCompile(`^\d{1,12}$`)
+	attachmentExtAttrRe     = regexp.MustCompile(`^\.(?:jpg|jpeg|png|apng|gif|webp|pdf|doc|docx|xls|xlsx|ppt|pptx|txt|md|csv|json|xml|yaml|yml|log|zip|7z|rar|mp3|wav|m4a|mp4|mov|webm)$`)
+	attachmentMimeAttrRe    = regexp.MustCompile(`^[a-z0-9.+/-]{3,120}(?:;\s*charset=utf-8)?$`)
+	attachmentNameAttrRe    = regexp.MustCompile(`^[^\x00-\x1f\x7f]{1,255}$`)
+	attachmentDisplayAttrRe = regexp.MustCompile(`^(inline|block)$`)
+	attachmentWidthAttrRe   = regexp.MustCompile(`^(?:1[89]\d|[2-9]\d{2}|1\d{3}|2[0-3]\d{2}|2400)$`)
 )
 
 // BuildContentPolicy 构造笔记内容的 HTML 白名单策略。
@@ -139,6 +147,16 @@ func BuildContentPolicy(allowExternalImg bool) *bluemonday.Policy {
 	p.AllowStyles("line-height").Matching(lineHeightStyleRe).OnElements("p", "h1", "h2", "h3", "h4", "h5", "h6", "li", "blockquote", "td", "th")
 	// Highlight 扩展同时输出 data-color（与 style 等价的冗余属性，放行便于回读）
 	p.AllowAttrs("data-color").OnElements("mark")
+
+	// 行内附件胶囊：严格限定 data-* 值域，仅允许站内 /uploads/<uuid>.<allowedExt> 附件引用。
+	p.AllowAttrs("data-type").Matching(attachmentTypeAttrRe).OnElements("span")
+	p.AllowAttrs("data-attachment-src").Matching(attachmentSrcAttrRe).OnElements("span")
+	p.AllowAttrs("data-attachment-name").Matching(attachmentNameAttrRe).OnElements("span")
+	p.AllowAttrs("data-attachment-size").Matching(attachmentSizeAttrRe).OnElements("span")
+	p.AllowAttrs("data-attachment-ext").Matching(attachmentExtAttrRe).OnElements("span")
+	p.AllowAttrs("data-attachment-mime").Matching(attachmentMimeAttrRe).OnElements("span")
+	p.AllowAttrs("data-attachment-display").Matching(attachmentDisplayAttrRe).OnElements("span")
+	p.AllowAttrs("data-attachment-width").Matching(attachmentWidthAttrRe).OnElements("span")
 
 	return p
 }

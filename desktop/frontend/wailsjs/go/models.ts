@@ -19,9 +19,34 @@ export namespace bootstrap {
 
 export namespace main {
 	
+	export class UploadResult {
+	    filename: string;
+	    url: string;
+	    original_name?: string;
+	    size?: number;
+	    mime_type?: string;
+	    ext?: string;
+	    is_attachment: boolean;
+	
+	    static createFrom(source: any = {}) {
+	        return new UploadResult(source);
+	    }
+	
+	    constructor(source: any = {}) {
+	        if ('string' === typeof source) source = JSON.parse(source);
+	        this.filename = source["filename"];
+	        this.url = source["url"];
+	        this.original_name = source["original_name"];
+	        this.size = source["size"];
+	        this.mime_type = source["mime_type"];
+	        this.ext = source["ext"];
+	        this.is_attachment = source["is_attachment"];
+	    }
+	}
 	export class ClipboardPayload {
 	    kind: string;
 	    urls?: string[];
+	    attachments?: UploadResult[];
 	    text?: string;
 	    skipped_files?: number;
 	
@@ -33,9 +58,28 @@ export namespace main {
 	        if ('string' === typeof source) source = JSON.parse(source);
 	        this.kind = source["kind"];
 	        this.urls = source["urls"];
+	        this.attachments = this.convertValues(source["attachments"], UploadResult);
 	        this.text = source["text"];
 	        this.skipped_files = source["skipped_files"];
 	    }
+	
+		convertValues(a: any, classs: any, asMap: boolean = false): any {
+		    if (!a) {
+		        return a;
+		    }
+		    if (a.slice && a.map) {
+		        return (a as any[]).map(elem => this.convertValues(elem, classs));
+		    } else if ("object" === typeof a) {
+		        if (asMap) {
+		            for (const key of Object.keys(a)) {
+		                a[key] = new classs(a[key]);
+		            }
+		            return a;
+		        }
+		        return new classs(a);
+		    }
+		    return a;
+		}
 	}
 	export class ConflictCopyResult {
 	    note?: model.Note;
@@ -161,20 +205,6 @@ export namespace main {
 	        this.release_url = source["release_url"];
 	        this.summary = source["summary"];
 	        this.checked_at = source["checked_at"];
-	    }
-	}
-	export class UploadResult {
-	    filename: string;
-	    url: string;
-	
-	    static createFrom(source: any = {}) {
-	        return new UploadResult(source);
-	    }
-	
-	    constructor(source: any = {}) {
-	        if ('string' === typeof source) source = JSON.parse(source);
-	        this.filename = source["filename"];
-	        this.url = source["url"];
 	    }
 	}
 

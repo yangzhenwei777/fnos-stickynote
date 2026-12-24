@@ -62,6 +62,10 @@ export function CreateNote(arg1, arg2, arg3, arg4) {
   return window['go']['main']['LocalService']['CreateNote'](arg1, arg2, arg3, arg4);
 }
 
+export function CreateNoteShare(arg1, arg2, arg3) {
+  return window['go']['main']['LocalService']['CreateNoteShare'](arg1, arg2, arg3);
+}
+
 export function CreateTag(arg1) {
   return window['go']['main']['LocalService']['CreateTag'](arg1);
 }
@@ -72,6 +76,10 @@ export function DecryptFolder(arg1, arg2) {
 
 export function DecryptNote(arg1, arg2) {
   return window['go']['main']['LocalService']['DecryptNote'](arg1, arg2);
+}
+
+export function DeleteAttachment(arg1, arg2, arg3) {
+  return window['go']['main']['LocalService']['DeleteAttachment'](arg1, arg2, arg3);
 }
 
 export function DeleteFolder(arg1) {
@@ -134,12 +142,24 @@ export function ImportNote(arg1, arg2, arg3) {
   return window['go']['main']['LocalService']['ImportNote'](arg1, arg2, arg3);
 }
 
+export function ListAttachments(arg1) {
+  return window['go']['main']['LocalService']['ListAttachments'](arg1);
+}
+
 export function ListFolderUnlockStatus() {
   return window['go']['main']['LocalService']['ListFolderUnlockStatus']();
 }
 
 export function ListFolders() {
   return window['go']['main']['LocalService']['ListFolders']();
+}
+
+export function ListMyShares() {
+  return window['go']['main']['LocalService']['ListMyShares']();
+}
+
+export function ListNoteShares(arg1) {
+  return window['go']['main']['LocalService']['ListNoteShares'](arg1);
 }
 
 export function ListNotes(arg1, arg2, arg3, arg4, arg5, arg6) {
@@ -200,6 +220,14 @@ export function PermanentDeleteNote(arg1) {
 
 export function PickAndImportNote(arg1) {
   return window['go']['main']['LocalService']['PickAndImportNote'](arg1);
+}
+
+export function PickAndImportNotes(arg1) {
+  return window['go']['main']['LocalService']['PickAndImportNotes'](arg1);
+}
+
+export function PickAndUploadAttachments() {
+  return window['go']['main']['LocalService']['PickAndUploadAttachments']();
 }
 
 export function PickAndUploadImage() {
@@ -266,6 +294,14 @@ export function RevalidateNow() {
   return window['go']['main']['LocalService']['RevalidateNow']();
 }
 
+export function RevokeMyShare(arg1) {
+  return window['go']['main']['LocalService']['RevokeMyShare'](arg1);
+}
+
+export function RevokeNoteShare(arg1, arg2) {
+  return window['go']['main']['LocalService']['RevokeNoteShare'](arg1, arg2);
+}
+
 export function RevokeTrustedCert(arg1) {
   return window['go']['main']['LocalService']['RevokeTrustedCert'](arg1);
 }
@@ -322,8 +358,16 @@ export function UpdateEncrypted(arg1, arg2, arg3, arg4, arg5, arg6) {
   return window['go']['main']['LocalService']['UpdateEncrypted'](arg1, arg2, arg3, arg4, arg5, arg6);
 }
 
+export function UpdateMyShare(arg1, arg2) {
+  return window['go']['main']['LocalService']['UpdateMyShare'](arg1, arg2);
+}
+
 export function UpdateNote(arg1, arg2, arg3, arg4, arg5) {
   return window['go']['main']['LocalService']['UpdateNote'](arg1, arg2, arg3, arg4, arg5);
+}
+
+export function UploadAttachmentBytes(arg1, arg2) {
+  return window['go']['main']['LocalService']['UploadAttachmentBytes'](arg1, arg2);
 }
 
 export function UploadBytes(arg1, arg2) {

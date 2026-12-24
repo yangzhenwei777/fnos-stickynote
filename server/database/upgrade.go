@@ -167,12 +167,14 @@ func upgrade_v1_0_0(tx *sql.Tx) error {
 		)`,
 		`CREATE INDEX IF NOT EXISTS idx_note_history_note ON note_history(note_id, created_at DESC)`,
 		`CREATE INDEX IF NOT EXISTS idx_note_history_user ON note_history(user_id)`,
-		// 2.6.0 分享链接：只存 token 哈希，明文 token 仅创建时返回一次
+		// 2.6.0 分享链接（2.7.8-4 增量补齐 token 与 allow_attachment_download 支持个人中心【我的分享】与实时附件下载开关）
 		`CREATE TABLE IF NOT EXISTS note_shares (
 			id INTEGER PRIMARY KEY AUTOINCREMENT,
 			note_id INTEGER NOT NULL,
 			user_id INTEGER NOT NULL,
 			token_hash TEXT NOT NULL UNIQUE,
+			token TEXT NOT NULL DEFAULT '',
+			allow_attachment_download INTEGER NOT NULL DEFAULT 0,
 			expires_at DATETIME NOT NULL,
 			revoked_at DATETIME DEFAULT NULL,
 			created_at DATETIME NOT NULL DEFAULT CURRENT_TIMESTAMP,
@@ -194,6 +196,10 @@ func upgrade_v1_0_0(tx *sql.Tx) error {
 			user_id INTEGER NOT NULL,
 			size INTEGER NOT NULL DEFAULT 0,
 			sha256 TEXT NOT NULL DEFAULT '',
+			original_name TEXT NOT NULL DEFAULT '',
+			mime_type TEXT NOT NULL DEFAULT '',
+			ext TEXT NOT NULL DEFAULT '',
+			is_attachment INTEGER NOT NULL DEFAULT 0,
 			created_at DATETIME NOT NULL DEFAULT CURRENT_TIMESTAMP,
 			FOREIGN KEY (user_id) REFERENCES users(id) ON DELETE CASCADE
 		)`,

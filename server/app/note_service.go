@@ -520,6 +520,10 @@ func ErrorCodeFor(err error) string {
 		return "FOLDER_NOT_EMPTY"
 	case errors.Is(err, ErrFileTypeRejected):
 		return "FILE_TYPE_REJECTED"
+	case errors.Is(err, ErrAttachmentNotFound):
+		return "ATTACHMENT_NOT_FOUND"
+	case errors.Is(err, ErrAttachmentReferenced):
+		return "ATTACHMENT_REFERENCED"
 	case errors.Is(err, ErrImageTooLargeDim):
 		return "IMAGE_TOO_LARGE_DIM"
 	case errors.Is(err, ErrImageCorrupt):

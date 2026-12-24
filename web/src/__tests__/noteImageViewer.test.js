@@ -40,8 +40,8 @@ describe('图片查看器（viewer）', () => {
 
     const w = mountViewer()
     expect(w.find('.iv-img').attributes('src')).toBe(IMG_A)
-    // 左旋/右旋/下载/缩略图/关闭 = 5 个工具按钮
-    expect(w.findAll('.iv-btn').length).toBe(5)
+    // 缩小/放大/复位/左旋/右旋/下载/缩略图/关闭 = 8 个工具按钮
+    expect(w.findAll('.iv-btn').length).toBe(8)
     expect(w.findAll('.iv-nav').length).toBe(2)
     expect(w.findAll('.iv-thumb').length).toBe(3)
     expect(w.findAll('.iv-thumb')[0].classes()).toContain('is-active')
@@ -51,7 +51,7 @@ describe('图片查看器（viewer）', () => {
     const w = mountViewer({ list: [IMG_A] })
     expect(w.findAll('.iv-nav').length).toBe(0)
     expect(w.find('.iv-thumbs').exists()).toBe(false)
-    expect(w.findAll('.iv-btn').length).toBe(4)
+    expect(w.findAll('.iv-btn').length).toBe(7)
   })
 
   it('点击缩略图回传 update:index，主图与高亮跟随', async () => {

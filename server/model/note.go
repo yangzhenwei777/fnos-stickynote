@@ -240,11 +240,11 @@ func ListNotes(userID int64, page, pageSize int, search, tag, sortBy string, fol
 
 	queryArgs := append([]interface{}{}, args...)
 
-	orderClause := "ORDER BY notes.is_pinned DESC, notes.pinned_at DESC, notes.updated_at DESC"
+	orderClause := "ORDER BY notes.is_pinned DESC, notes.pinned_at DESC, notes.updated_at DESC, COALESCE(notes.sync_id, '') DESC, notes.id DESC"
 	if sortBy == "title" {
-		orderClause = "ORDER BY notes.is_pinned DESC, notes.pinned_at DESC, notes.title ASC"
+		orderClause = "ORDER BY notes.is_pinned DESC, notes.pinned_at DESC, notes.title ASC, COALESCE(notes.sync_id, '') DESC, notes.id DESC"
 	} else if sortBy == "created_at" {
-		orderClause = "ORDER BY notes.is_pinned DESC, notes.pinned_at DESC, notes.created_at DESC"
+		orderClause = "ORDER BY notes.is_pinned DESC, notes.pinned_at DESC, notes.created_at DESC, COALESCE(notes.sync_id, '') DESC, notes.id DESC"
 	}
 
 	queryArgs = append(queryArgs, pageSize, offset)

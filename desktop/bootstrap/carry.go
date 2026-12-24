@@ -289,7 +289,7 @@ func nullStr(n sql.NullString) any {
 
 func nullTime(n sql.NullTime) any {
 	if n.Valid {
-		return n.Time
+		return syncspec.FormatSQLiteUTC(n.Time)
 	}
 	return nil
 }

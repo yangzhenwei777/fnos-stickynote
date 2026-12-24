@@ -7,9 +7,12 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"path/filepath"
+	"stickynote/app"
 	"stickynote/htmltext"
 	"stickynote/model"
 	"stickynote/syncspec"
+	"strings"
 	"time"
 )
 
@@ -21,6 +24,7 @@ type payloadIn struct {
 	IsEncrypted  bool       `json:"is_encrypted"`
 	Hash         string     `json:"encrypt_password_hash"`
 	Encrypted    string     `json:"encrypted_content"`
+	CreatedAt    *time.Time `json:"created_at,omitempty"`
 	UpdatedAt    *time.Time `json:"updated_at,omitempty"`
 	DeletedAt    *string    `json:"deleted_at"`
 	Version      int64      `json:"version"`
@@ -103,17 +107,28 @@ func (w *Worker) applyNoteChange(tx *sql.Tx, ch syncspec.ChangeDTO) error {
 			var pinAt any = nil
 			if p.IsPinned != nil && *p.IsPinned {
 				pinVal = 1
-				if p.PinnedAt != nil {
-					pinAt = *p.PinnedAt
+				if p.PinnedAt != nil && !p.PinnedAt.IsZero() {
+					pinAt = syncspec.FormatSQLiteUTC(*p.PinnedAt)
 				} else {
-					pinAt = time.Now().UTC()
+					pinAt = syncspec.FormatSQLiteUTC(time.Now().UTC())
 				}
 			}
+			nowStr := syncspec.FormatSQLiteUTC(time.Now().UTC())
+			createdAtStr := nowStr
+			if p.CreatedAt != nil && !p.CreatedAt.IsZero() {
+				createdAtStr = syncspec.FormatSQLiteUTC(*p.CreatedAt)
+			} else if p.UpdatedAt != nil && !p.UpdatedAt.IsZero() {
+				createdAtStr = syncspec.FormatSQLiteUTC(*p.UpdatedAt)
+			}
+			updatedAtStr := createdAtStr
+			if p.UpdatedAt != nil && !p.UpdatedAt.IsZero() {
+				updatedAtStr = syncspec.FormatSQLiteUTC(*p.UpdatedAt)
+			}
 			res, ierr := tx.Exec(`INSERT INTO notes (user_id, title, content, content_text, tags,
-					is_encrypted, encrypt_password_hash, encrypted_content, folder_id, sync_id, version, is_pinned, pinned_at)
-				VALUES (1, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
+					is_encrypted, encrypt_password_hash, encrypted_content, folder_id, sync_id, version, is_pinned, pinned_at, created_at, updated_at)
+				VALUES (1, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
 				p.Title, p.Content, htmltext.ToText(p.Content), p.Tags, p.IsEncrypted, p.Hash, p.Encrypted,
-				folderID, p.SyncID, ch.ServerVersion, pinVal, pinAt)
+				folderID, p.SyncID, ch.ServerVersion, pinVal, pinAt, createdAtStr, updatedAtStr)
 			if ierr != nil {
 				return ierr
 			}
@@ -128,15 +143,15 @@ func (w *Worker) applyNoteChange(tx *sql.Tx, ch syncspec.ChangeDTO) error {
 			pinVal := curPin
 			var pinAt any
 			if curPinAt.Valid {
-				pinAt = curPinAt.Time
+				pinAt = syncspec.FormatSQLiteUTC(curPinAt.Time)
 			}
 			if p.IsPinned != nil {
 				if *p.IsPinned {
 					pinVal = 1
-					if p.PinnedAt != nil {
-						pinAt = *p.PinnedAt
+					if p.PinnedAt != nil && !p.PinnedAt.IsZero() {
+						pinAt = syncspec.FormatSQLiteUTC(*p.PinnedAt)
 					} else if pinAt == nil {
-						pinAt = time.Now().UTC()
+						pinAt = syncspec.FormatSQLiteUTC(time.Now().UTC())
 					}
 				} else {
 					pinVal = 0
@@ -146,19 +161,29 @@ func (w *Worker) applyNoteChange(tx *sql.Tx, ch syncspec.ChangeDTO) error {
 			if p.DeletedAt != nil {
 				// §56 回收站行重指向类 UPDATE：payload 携带 deleted_at，应用端必须保持墓碑态
 				// （无条件 deleted_at=NULL 会把回收站笔记复活——批次2 修复）。
-				if _, ierr := tx.Exec(`UPDATE notes SET title=?, content=?, content_text=?, tags=?, is_encrypted=?,
-						encrypt_password_hash=?, encrypted_content=?, folder_id=?, version=?, deleted_at=?,
-						is_pinned=0, pinned_at=NULL, updated_at=CURRENT_TIMESTAMP WHERE id=?`,
-					p.Title, p.Content, htmltext.ToText(p.Content), p.Tags, p.IsEncrypted, p.Hash, p.Encrypted,
-					folderID, ch.ServerVersion, *p.DeletedAt, existID); ierr != nil {
-					return ierr
+				if p.UpdatedAt != nil && !p.UpdatedAt.IsZero() {
+					if _, ierr := tx.Exec(`UPDATE notes SET title=?, content=?, content_text=?, tags=?, is_encrypted=?,
+							encrypt_password_hash=?, encrypted_content=?, folder_id=?, version=?, deleted_at=?,
+							is_pinned=0, pinned_at=NULL, updated_at=? WHERE id=?`,
+						p.Title, p.Content, htmltext.ToText(p.Content), p.Tags, p.IsEncrypted, p.Hash, p.Encrypted,
+						folderID, ch.ServerVersion, *p.DeletedAt, syncspec.FormatSQLiteUTC(*p.UpdatedAt), existID); ierr != nil {
+						return ierr
+					}
+				} else {
+					if _, ierr := tx.Exec(`UPDATE notes SET title=?, content=?, content_text=?, tags=?, is_encrypted=?,
+							encrypt_password_hash=?, encrypted_content=?, folder_id=?, version=?, deleted_at=?,
+							is_pinned=0, pinned_at=NULL, updated_at=CURRENT_TIMESTAMP WHERE id=?`,
+						p.Title, p.Content, htmltext.ToText(p.Content), p.Tags, p.IsEncrypted, p.Hash, p.Encrypted,
+						folderID, ch.ServerVersion, *p.DeletedAt, existID); ierr != nil {
+						return ierr
+					}
 				}
 			} else if p.UpdatedAt != nil && !p.UpdatedAt.IsZero() {
 				if _, ierr := tx.Exec(`UPDATE notes SET title=?, content=?, content_text=?, tags=?, is_encrypted=?,
 						encrypt_password_hash=?, encrypted_content=?, folder_id=?, version=?, deleted_at=NULL,
 						is_pinned=?, pinned_at=?, updated_at=? WHERE id=?`,
 					p.Title, p.Content, htmltext.ToText(p.Content), p.Tags, p.IsEncrypted, p.Hash, p.Encrypted,
-					folderID, ch.ServerVersion, pinVal, pinAt, *p.UpdatedAt, existID); ierr != nil {
+					folderID, ch.ServerVersion, pinVal, pinAt, syncspec.FormatSQLiteUTC(*p.UpdatedAt), existID); ierr != nil {
 					return ierr
 				}
 			} else {
@@ -187,6 +212,20 @@ func (w *Worker) applyNoteChange(tx *sql.Tx, ch syncspec.ChangeDTO) error {
 			if _, ierr := tx.Exec(`INSERT OR IGNORE INTO uploads (filename, user_id, size, sha256, status)
 				VALUES (?, 1, ?, ?, 'attached')`, ref.Filename, ref.Size, ref.Sha256); ierr != nil {
 				return ierr
+			}
+			// 2.7.8-2：尽力回填通用非图片附件元数据（兼容最小测试工装 DDL 不含扩展列的场景）。
+			if ext := strings.ToLower(filepath.Ext(ref.Filename)); ext != "" {
+				if mime, isAtt, ok := app.CanonicalUploadMIME(ext); ok {
+					isAttInt := 0
+					if isAtt {
+						isAttInt = 1
+					}
+					_, _ = tx.Exec(`UPDATE uploads
+						SET mime_type = CASE WHEN mime_type = '' THEN ? ELSE mime_type END,
+							ext = CASE WHEN ext = '' THEN ? ELSE ext END,
+							is_attachment = CASE WHEN is_attachment = 0 THEN ? ELSE is_attachment END
+						WHERE filename = ?`, mime, ext, isAttInt, ref.Filename)
+				}
 			}
 			if _, ierr := tx.Exec(`INSERT OR IGNORE INTO note_uploads (note_id, filename) VALUES (?, ?)`,
 				existID, ref.Filename); ierr != nil {

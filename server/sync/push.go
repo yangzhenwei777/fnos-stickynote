@@ -220,6 +220,9 @@ func applyOp(uid int64, deviceID string, op PushOp) OpResult {
 			res.Error = err.Error()
 			return res
 		}
+		if !p.UpdatedAt.IsZero() {
+			res.UpdatedAt = syncspec.FormatSQLiteUTC(p.UpdatedAt)
+		}
 	}
 	res.ServerVersion = serverVersion
 	res.ChangeSeq = seq
@@ -340,10 +343,10 @@ func opCreate(tx *sql.Tx, uid int64, op PushOp) (int64, int64, string, string) {
 	var pinnedAt any = nil
 	if p.IsPinned != nil && *p.IsPinned {
 		isPinned = 1
-		if p.PinnedAt != nil {
-			pinnedAt = *p.PinnedAt
+		if p.PinnedAt != nil && !p.PinnedAt.IsZero() {
+			pinnedAt = syncspec.FormatSQLiteUTC(*p.PinnedAt)
 		} else {
-			pinnedAt = time.Now().UTC()
+			pinnedAt = syncspec.FormatSQLiteUTC(time.Now().UTC())
 		}
 	}
 	// v21.75 纪律：version 列 DEFAULT 1，与 Web 创建路径一致。
@@ -398,36 +401,50 @@ func opCasUpdate(tx *sql.Tx, uid int64, op PushOp) (int64, int64, string, string
 		folderID = &fid
 	}
 	// v2.7.1 笔记置顶增量字段：旧客户端不携带（nil）时保留服务端现状，避免覆盖置顶态。
-	var curPin int
-	var curPinAt sql.NullTime
-	if err := tx.QueryRow(`SELECT COALESCE(is_pinned, 0), pinned_at FROM notes WHERE id = ?`, noteID).Scan(&curPin, &curPinAt); err != nil {
+	// v2.7.8：同时读取旧内容字段，仅当正文维度（title/content/tags/加密字段）变化时才刷新 updated_at，
+	// 移动文件夹或置顶/取消置顶推送不再误改 updated_at，与 Web 端语义保持一致。
+	var (
+		curTitle, curContent, curTags, curHash, curEncContent string
+		curEnc                                                bool
+		curPin                                                int
+		curPinAt                                              sql.NullTime
+	)
+	if err := tx.QueryRow(`SELECT title, content, tags, is_encrypted, encrypt_password_hash, encrypted_content,
+			COALESCE(is_pinned, 0), pinned_at FROM notes WHERE id = ?`, noteID).
+		Scan(&curTitle, &curContent, &curTags, &curEnc, &curHash, &curEncContent, &curPin, &curPinAt); err != nil {
 		return 0, 0, "INTERNAL", err.Error()
 	}
 	newPin := curPin
 	var newPinAt any
 	if curPinAt.Valid {
-		newPinAt = curPinAt.Time
+		newPinAt = syncspec.FormatSQLiteUTC(curPinAt.Time)
 	}
 	if p.IsPinned != nil {
 		if *p.IsPinned {
 			newPin = 1
-			if p.PinnedAt != nil {
-				newPinAt = *p.PinnedAt
+			if p.PinnedAt != nil && !p.PinnedAt.IsZero() {
+				newPinAt = syncspec.FormatSQLiteUTC(*p.PinnedAt)
 			} else if newPinAt == nil {
-				newPinAt = time.Now().UTC()
+				newPinAt = syncspec.FormatSQLiteUTC(time.Now().UTC())
 			}
 		} else {
 			newPin = 0
 			newPinAt = nil
 		}
 	}
+	contentChanged := title != curTitle || content != curContent || p.Tags != curTags ||
+		p.IsEncrypted != curEnc || p.EncryptPasswordHash != curHash || p.EncryptedContent != curEncContent
 	// Wave 2 (W2-B3)：补齐 is_encrypted / encrypt_password_hash / encrypted_content 三列更新，
 	// 并同步经 notetext 消毒后的 title/content。
-	res, err := tx.Exec(`UPDATE notes SET title = ?, content = ?, content_text = ?, tags = ?, folder_id = ?,
+	updateSQL := `UPDATE notes SET title = ?, content = ?, content_text = ?, tags = ?, folder_id = ?,
 			is_encrypted = ?, encrypt_password_hash = ?, encrypted_content = ?,
 			is_pinned = ?, pinned_at = ?,
-			version = version + 1, updated_at = CURRENT_TIMESTAMP
-		WHERE id = ? AND user_id = ? AND deleted_at IS NULL AND version = ?`,
+			version = version + 1`
+	if contentChanged {
+		updateSQL += `, updated_at = CURRENT_TIMESTAMP`
+	}
+	updateSQL += ` WHERE id = ? AND user_id = ? AND deleted_at IS NULL AND version = ?`
+	res, err := tx.Exec(updateSQL,
 		title, content, contentText, p.Tags, folderID,
 		p.IsEncrypted, p.EncryptPasswordHash, p.EncryptedContent,
 		newPin, newPinAt,

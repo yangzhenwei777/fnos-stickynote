@@ -182,9 +182,18 @@ export function useEditorContextMenu (editor, onOpenSearch) {
         if (IS_DESKTOP) {
           try {
             const payload = await readDesktopClipboardPayload()
-            if (payload?.kind === 'images' && Array.isArray(payload.urls) && payload.urls.length) {
-              for (const url of payload.urls) {
-                ed.chain().focus().insertContent(`<img src="${url}" alt="图片" />`).run()
+            if ((payload?.kind === 'images' || payload?.kind === 'attachments' || payload?.kind === 'mixed')) {
+              if (Array.isArray(payload.urls) && payload.urls.length) {
+                for (const url of payload.urls) {
+                  ed.chain().focus().insertContent(`<img src="${url}" alt="图片" />`).run()
+                }
+              }
+              if (Array.isArray(payload.attachments) && payload.attachments.length) {
+                for (const att of payload.attachments) {
+                  if (att?.url || att?.src) {
+                    ed.chain().focus().insertAttachment(att).run()
+                  }
+                }
               }
               if (payload.skipped_files > 0) {
                 message.info(`已跳过 ${payload.skipped_files} 个不支持或超限的剪贴板文件`)

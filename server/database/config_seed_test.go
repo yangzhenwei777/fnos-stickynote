@@ -35,6 +35,7 @@ func TestEnsureHistoryConfigsDefaults(t *testing.T) {
 	t.Setenv("HISTORY_RETENTION_DAYS", "")
 	t.Setenv("HISTORY_MAX_TOTAL_MB", "")
 	t.Setenv("ADMIN_LOG_RETENTION_DAYS", "")
+	t.Setenv("UPLOAD_MAX_MB", "")
 	setupConfigSeedDB(t)
 
 	for key, want := range map[string]string{
@@ -43,6 +44,7 @@ func TestEnsureHistoryConfigsDefaults(t *testing.T) {
 		"history_max_total_mb":     "2048",
 		"admin_log_retention_days": "180",
 		"listen_ipv6":              "false",
+		"max_attachment_mb":        "30",
 	} {
 		if got := configValueForTest(t, key); got != want {
 			t.Errorf("%s=%q want %q", key, got, want)
@@ -55,6 +57,7 @@ func TestEnsureHistoryConfigsEnvSeed(t *testing.T) {
 	t.Setenv("HISTORY_RETENTION_DAYS", "90")
 	t.Setenv("HISTORY_MAX_TOTAL_MB", "512")
 	t.Setenv("ADMIN_LOG_RETENTION_DAYS", "45")
+	t.Setenv("UPLOAD_MAX_MB", "128")
 	setupConfigSeedDB(t)
 
 	for key, want := range map[string]string{
@@ -62,11 +65,63 @@ func TestEnsureHistoryConfigsEnvSeed(t *testing.T) {
 		"history_retention_days":   "90",
 		"history_max_total_mb":     "512",
 		"admin_log_retention_days": "45",
+		"max_attachment_mb":        "128",
 	} {
 		if got := configValueForTest(t, key); got != want {
 			t.Errorf("%s=%q want %q", key, got, want)
 		}
 	}
+}
+
+func TestEnsureAttachmentConfigEnvValidationAndPreserve(t *testing.T) {
+	t.Run("out of range env falls back to default 30", func(t *testing.T) {
+		for _, bad := range []string{"0", "-5", "513", "abc"} {
+			t.Setenv("UPLOAD_MAX_MB", bad)
+			setupConfigSeedDB(t)
+			if got := configValueForTest(t, "max_attachment_mb"); got != "30" {
+				t.Errorf("UPLOAD_MAX_MB=%q seeded %q, want 30", bad, got)
+			}
+			_ = DB.Close()
+			DB = nil
+		}
+	})
+
+	t.Run("env does not override existing DB value", func(t *testing.T) {
+		t.Setenv("UPLOAD_MAX_MB", "")
+		path := filepath.Join(t.TempDir(), "att_cfg.db")
+		if err := Init(path, "99.0.0"); err != nil {
+			t.Fatalf("db init: %v", err)
+		}
+		if _, err := DB.Exec("UPDATE configs SET value = '80' WHERE key = 'max_attachment_mb'"); err != nil {
+			t.Fatal(err)
+		}
+		_ = DB.Close()
+		DB = nil
+
+		t.Setenv("UPLOAD_MAX_MB", "256")
+		if err := Init(path, "99.0.0"); err != nil {
+			t.Fatalf("re-init: %v", err)
+		}
+		t.Cleanup(func() {
+			if DB != nil {
+				_ = DB.Close()
+				DB = nil
+			}
+		})
+		if got := configValueForTest(t, "max_attachment_mb"); got != "80" {
+			t.Fatalf("existing max_attachment_mb should be preserved, got %q", got)
+		}
+	})
+
+	t.Run("uploads metadata columns idempotently present", func(t *testing.T) {
+		setupConfigSeedDB(t)
+		for _, col := range []string{"original_name", "mime_type", "ext", "is_attachment"} {
+			ok, err := columnExists("uploads", col)
+			if err != nil || !ok {
+				t.Fatalf("uploads.%s should exist (ok=%v err=%v)", col, ok, err)
+			}
+		}
+	})
 }
 
 func TestHistoryConfigEnvDoesNotOverrideExistingValue(t *testing.T) {

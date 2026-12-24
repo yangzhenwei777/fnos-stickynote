@@ -27,9 +27,10 @@ export default defineConfig(({ mode }) => ({
     }),
     // PWA 仅用于 Web；桌面完全不生成 Service Worker 资产，避免误注册和无效预缓存。
     ...(mode === 'desktop' ? [] : [VitePWA({
-      // v1.0.175 P0-A（v20 §120）：桌面构建不注入 Service Worker 注册脚本
-      injectRegister: mode === 'desktop' ? false : undefined,
-      registerType: 'autoUpdate',
+      // 2.7.8-4：等待型更新，由 swUpdate.js 手动注册并节流检测；编辑中不自动强刷丢未保存内容。
+      injectRegister: false,
+      registerType: 'prompt',
+      cleanupOutdatedCaches: true,
       includeAssets: ['favicon.svg', 'favicon.png'],
       manifest: {
         name: 'Sticky note',
@@ -72,18 +73,22 @@ export default defineConfig(({ mode }) => ({
       },
       workbox: {
         globPatterns: ['**/*.{js,css,html,svg,png,ico,woff2}'],
-        // 首屏只预缓存应用壳；管理/备份/长图等低频能力按需下载并缓存。
+        // 首屏只预缓存应用壳；管理/备份/长图/附件预览等低频能力按需下载，不占用首屏预缓存。
         globIgnores: [
-          '**/assets/AdminLogsView-*.js',
-          '**/assets/BackupView-*.js',
-          '**/assets/UsersView-*.js',
-          '**/assets/ConfigView-*.js',
-          '**/assets/LimitsView-*.js',
-          '**/assets/snapdom-*.js'
+          '**/assets/AdminLogsView-*',
+          '**/assets/BackupView-*',
+          '**/assets/UsersView-*',
+          '**/assets/ConfigView-*',
+          '**/assets/LimitsView-*',
+          '**/assets/snapdom-*',
+          '**/assets/PreviewPdf-*',
+          '**/assets/PreviewOfficeZip-*',
+          '**/assets/PreviewTextCode-*',
+          '**/assets/PreviewMedia-*',
+          '**/assets/officeParser-*',
+          '**/assets/pdf-*',
+          '**/assets/pdf.worker-*'
         ],
-        // Edge 安卓安装要求：SW 立即接管当前页面（clientsClaim）+ 新版立即激活（skipWaiting）
-        clientsClaim: true,
-        skipWaiting: true,
         // SPA 导航：网络优先，离线回退 index.html（前端路由可离线直达）
         // /api 与 /uploads 明确排除——数据/上传走网络，绝不缓存到本地
         // v2.1.2：回退地址改**相对**，子路径挂载时不会回退到宿主根的 /index.html。

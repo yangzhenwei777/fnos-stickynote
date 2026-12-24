@@ -38,6 +38,12 @@
       </el-button>
     </div>
 
+    <div class="share-options">
+      <el-checkbox v-model="allowAttachmentDownload">
+        允许下载附件
+      </el-checkbox>
+    </div>
+
     <div
       v-if="newLink"
       class="share-new"
@@ -104,6 +110,8 @@
 import { ref } from 'vue'
 import { ElMessageBox } from 'element-plus'
 import { createNoteShare, listNoteShares, revokeNoteShare } from '@/api/share'
+import { IS_DESKTOP } from '@/api/local/transport'
+import { detectBase } from '@/utils/appBase'
 import { formatDate } from '@/utils/note'
 import { shareLink, shareStatus, shareStatusLabel } from '@/utils/share'
 import { message } from '@/utils/message'
@@ -115,6 +123,7 @@ const props = defineProps({
 defineEmits(['update:modelValue'])
 
 const days = ref(7)
+const allowAttachmentDownload = ref(false)
 const creating = ref(false)
 const loading = ref(false)
 const shares = ref([])
@@ -122,6 +131,7 @@ const newLink = ref('')
 
 function onOpen() {
   newLink.value = ''
+  allowAttachmentDownload.value = false
   load()
 }
 
@@ -142,8 +152,11 @@ async function create() {
   if (!props.note?.id) return
   creating.value = true
   try {
-    const { data } = await createNoteShare(props.note.id, days.value)
-    newLink.value = shareLink(data.token)
+    const { data } = await createNoteShare(props.note.id, days.value, allowAttachmentDownload.value)
+    const origin = IS_DESKTOP && data?.server_url
+      ? String(data.server_url).replace(/\/+$/, '')
+      : `${window.location.origin}${detectBase()}`.replace(/\/+$/, '')
+    newLink.value = shareLink(data.token, origin)
     await load()
     message.success('分享链接已生成')
   } catch (e) {
@@ -203,6 +216,10 @@ async function copy(text) {
 .share-create {
   display: flex;
   gap: 8px;
+  margin-bottom: 10px;
+}
+
+.share-options {
   margin-bottom: 12px;
 }
 

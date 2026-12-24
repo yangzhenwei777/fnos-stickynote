@@ -292,6 +292,7 @@
           ref="fileInput"
           type="file"
           accept=".md,.txt,.html,.htm"
+          multiple
           style="display:none"
           @change="handleImportFile"
         >

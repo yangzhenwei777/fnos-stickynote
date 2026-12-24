@@ -49,6 +49,14 @@
             <span>用量</span>
           </div>
           <div
+            class="menu-item"
+            :class="{ active: activeTab === 'shares' }"
+            @click="activeTab = 'shares'"
+          >
+            <el-icon><Share /></el-icon>
+            <span>我的分享</span>
+          </div>
+          <div
             v-if="!IS_DESKTOP"
             class="menu-item"
             :class="{ active: activeTab === 'totp' }"
@@ -110,6 +118,13 @@
         </div>
 
         <div
+          v-else-if="activeTab === 'shares'"
+          class="tab-panel"
+        >
+          <ProfileSharesPanel />
+        </div>
+
+        <div
           v-else-if="!IS_DESKTOP && activeTab === 'totp'"
           class="tab-panel"
         >
@@ -150,8 +165,9 @@ import DesktopAccountCard from '@/components/DesktopAccountCard.vue'
 import ProfilePasswordPanel from '@/components/profile/ProfilePasswordPanel.vue'
 import ProfileSecurityPanel from '@/components/profile/ProfileSecurityPanel.vue'
 import ProfileQuotaPanel from '@/components/profile/ProfileQuotaPanel.vue'
+import ProfileSharesPanel from '@/components/profile/ProfileSharesPanel.vue'
 import ProfileTotpPanel from '@/components/profile/ProfileTotpPanel.vue'
-import { UserFilled, Key, QuestionFilled, TrendCharts, FolderOpened, Refresh, Connection } from '@element-plus/icons-vue'
+import { UserFilled, Key, QuestionFilled, TrendCharts, FolderOpened, Refresh, Connection, Share } from '@element-plus/icons-vue'
 import '@/styles/profile-panels.css'
 
 const activeTab = ref(IS_DESKTOP ? 'account' : 'password')

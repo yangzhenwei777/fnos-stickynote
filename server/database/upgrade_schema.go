@@ -101,6 +101,10 @@ func ensureSchema() error {
 			user_id INTEGER NOT NULL,
 			size INTEGER NOT NULL DEFAULT 0,
 			sha256 TEXT NOT NULL DEFAULT '',
+			original_name TEXT NOT NULL DEFAULT '',
+			mime_type TEXT NOT NULL DEFAULT '',
+			ext TEXT NOT NULL DEFAULT '',
+			is_attachment INTEGER NOT NULL DEFAULT 0,
 			created_at DATETIME NOT NULL DEFAULT CURRENT_TIMESTAMP,
 			FOREIGN KEY (user_id) REFERENCES users(id) ON DELETE CASCADE
 		)`); err != nil {
@@ -327,6 +331,8 @@ func ensureSchema() error {
 			note_id INTEGER NOT NULL,
 			user_id INTEGER NOT NULL,
 			token_hash TEXT NOT NULL UNIQUE,
+			token TEXT NOT NULL DEFAULT '',
+			allow_attachment_download INTEGER NOT NULL DEFAULT 0,
 			expires_at DATETIME NOT NULL,
 			revoked_at DATETIME DEFAULT NULL,
 			created_at DATETIME NOT NULL DEFAULT CURRENT_TIMESTAMP,
@@ -336,6 +342,22 @@ func ensureSchema() error {
 			return fmt.Errorf("failed to create note_shares table: %w", err)
 		}
 		logger.Info("Schema patched: note_shares table created")
+	}
+	if has, err := columnExists("note_shares", "token"); err != nil {
+		return err
+	} else if !has {
+		if _, err := DB.Exec("ALTER TABLE note_shares ADD COLUMN token TEXT NOT NULL DEFAULT ''"); err != nil {
+			return fmt.Errorf("failed to add note_shares.token: %w", err)
+		}
+		logger.Info("Schema patched: note_shares.token added")
+	}
+	if has, err := columnExists("note_shares", "allow_attachment_download"); err != nil {
+		return err
+	} else if !has {
+		if _, err := DB.Exec("ALTER TABLE note_shares ADD COLUMN allow_attachment_download INTEGER NOT NULL DEFAULT 0"); err != nil {
+			return fmt.Errorf("failed to add note_shares.allow_attachment_download: %w", err)
+		}
+		logger.Info("Schema patched: note_shares.allow_attachment_download added")
 	}
 	if _, err := DB.Exec("CREATE INDEX IF NOT EXISTS idx_note_shares_note ON note_shares(note_id)"); err != nil {
 		return fmt.Errorf("failed to create note_shares note index: %w", err)
@@ -501,6 +523,10 @@ func ensureSchema() error {
 		}
 		logger.Info("Schema patched: uploads.sha256 added")
 	}
+	// 通用附件元数据列（original_name / mime_type / ext / is_attachment）幂等补齐。
+	if err := ensureUploadMetaColumns(); err != nil {
+		return fmt.Errorf("failed to ensure upload meta columns: %w", err)
+	}
 	// v21.66 P2：唯一管理员 DB 不变量（应用层已检查，DB 层兜底防并发竞态创建第二个管理员）。
 	// 若存量数据已存在多个管理员，索引创建失败仅记录日志，不阻断启动（数据现状优先）。
 	if _, err := DB.Exec("CREATE UNIQUE INDEX IF NOT EXISTS idx_users_single_admin ON users(role) WHERE role = 'admin'"); err != nil {
@@ -592,6 +618,9 @@ func ensureSchema() error {
 		}
 		if err := ensureNetworkConfigs(); err != nil {
 			return fmt.Errorf("failed to ensure network configs: %w", err)
+		}
+		if err := ensureAttachmentConfig(); err != nil {
+			return fmt.Errorf("failed to ensure attachment config: %w", err)
 		}
 		if err := refreshConfigDescriptions(); err != nil {
 			return fmt.Errorf("failed to refresh config descriptions: %w", err)

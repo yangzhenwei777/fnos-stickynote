@@ -121,6 +121,19 @@ export function useNotes(currentNote, currentTagInput) {
     }
   }
 
+  // 选择序号与并发详情去重：防止快速切换笔记时旧响应覆盖新选中的笔记。
+  let selectionSeq = 0
+  const detailInFlight = new Map()
+  function fetchNoteDetail(id) {
+    const key = String(id)
+    if (detailInFlight.has(key)) return detailInFlight.get(key)
+    const p = getNote(id).finally(() => {
+      if (detailInFlight.get(key) === p) detailInFlight.delete(key)
+    })
+    detailInFlight.set(key, p)
+    return p
+  }
+
   // v21.86：folderID 可选——数字 = 归属该自定义文件夹；null = 默认"我的笔记"。
   // （'all'/'default' 由调用方归一化后再传入）
   async function createNewNote(folderID = null) {
@@ -129,6 +142,7 @@ export function useNotes(currentNote, currentTagInput) {
       if (folderID) payload.folder_id = folderID
       const { data } = await createNote(payload)
       insertNoteRespectingPin(notes.value, data)
+      selectionSeq++
       currentNote.value = { ...data }
       currentTagInput.value = []
       return data
@@ -143,24 +157,32 @@ export function useNotes(currentNote, currentTagInput) {
   async function selectNote(note) {
     // v21.84 B：点选时重新拉取最新数据（含 version），避免复用列表缓存里的过期乐观锁版本导致 409；
     // 拉取失败回退到传入的列表项，不阻断切换。
+    const seq = ++selectionSeq
     try {
-      const { data } = await getNote(note.id)
+      const { data } = await fetchNoteDetail(note.id)
+      if (seq !== selectionSeq) return false
       currentNote.value = { ...data }
       currentTagInput.value = data.tags ? data.tags.split(',').map(t => t.trim()).filter(Boolean) : []
+      return true
     } catch {
+      if (seq !== selectionSeq) return false
       currentNote.value = { ...note }
       currentTagInput.value = note.tags ? note.tags.split(',').map(t => t.trim()).filter(Boolean) : []
+      return false
     }
   }
 
   async function openNoteFromQuery(noteId) {
     if (!noteId) return
+    const seq = ++selectionSeq
     try {
-      const { data } = await getNote(noteId)
+      const { data } = await fetchNoteDetail(noteId)
+      if (seq !== selectionSeq) return null
       currentNote.value = { ...data }
       currentTagInput.value = data.tags ? data.tags.split(',').map(t => t.trim()).filter(Boolean) : []
       return data
     } catch (e) {
+      if (seq !== selectionSeq) return null
       // v21.107 P2-4：区分「笔记不存在/已在回收站」与一般加载失败
       if (e?.response?.status === 404) {
         message.error('笔记不存在或已被删除（可在回收站查看）')

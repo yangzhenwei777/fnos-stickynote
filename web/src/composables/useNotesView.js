@@ -13,7 +13,7 @@ import { useNotes } from '@/composables/useNotes'
 import { useNoteSearch } from '@/composables/useNoteSearch'
 import { useNoteEncrypt } from '@/composables/useNoteEncrypt'
 import { useAutoSave } from '@/composables/useAutoSave'
-import { useNoteImport, importNoteNativeDesktop } from '@/composables/useNoteImport'
+import { useNoteImport, importNotesNativeDesktop } from '@/composables/useNoteImport'
 import { extractNoteOutline, shouldBlockOutlineWheel } from '@/composables/useNoteOutline'
 import { useFolderStore } from '@/stores/folder'
 import { useFolderSecurityStore } from '@/stores/folderSecurity'
@@ -22,8 +22,13 @@ import { stripHtml, splitTags, toggleTaskItemInHtml, insertNoteRespectingPin } f
 import { resolveNoteFolderHint } from '@/utils/noteFolderHint'
 import { message } from '@/utils/message'
 import { startNoteDragMouseDown, isNoteDragClickSuppressed } from '@/composables/useNoteDragMove'
-// v21.220：代码块复制按钮（预览态挂载；编辑态由 TiptapEditor 内 CodeBlockCopy 扩展负责）
-import { attachCodeCopyButtons } from '@/components/editor/codeBlockCopy'
+// v21.220：代码块复制按钮（预览态按需动态加载，避免把 @tiptap/core + ProseMirror 拖进首屏主包）
+let codeCopyModulePromise = null
+function loadCodeCopyModule() {
+  if (!codeCopyModulePromise) codeCopyModulePromise = import('@/components/editor/codeBlockCopy')
+  return codeCopyModulePromise
+}
+import { setEditorDirty } from '@/utils/swUpdate'
 import { getNote, moveNoteToFolder, copyNoteToFolder, pinNote } from '@/api/note'
 import { installSyncRefreshPolling } from '@/api/local/desktopApi'
 import { IS_DESKTOP } from '@/api/local/transport'
@@ -282,11 +287,19 @@ function onHistoryRestored(note) {
 }
 
 function attachPreviewCodeCopy() {
-  nextTick(() => {
-    attachCodeCopyButtons(viewContentRef.value)
-    attachCodeCopyButtons(notePreviewContentRef.value)
+  nextTick(async () => {
+    const viewEl = viewContentRef.value
+    const previewEl = notePreviewContentRef.value
+    if (!viewEl && !previewEl) return
+    const { attachCodeCopyButtons } = await loadCodeCopyModule()
+    attachCodeCopyButtons(viewEl)
+    attachCodeCopyButtons(previewEl)
   })
 }
+
+watch(isDirty, (dirty) => {
+  setEditorDirty(!!dirty)
+}, { immediate: true })
 
 watch([sanitizedContent, previewSanitizedContent], attachPreviewCodeCopy)
 
@@ -346,6 +359,29 @@ async function createNewNote() {
   clearSaveState()
 }
 
+function finishBatchImport(imported, { insertIntoList = false } = {}) {
+  if (!Array.isArray(imported) || !imported.length) return
+  if (insertIntoList) {
+    const seen = new Set(notes.value.map(n => n?.id))
+    for (const note of imported) {
+      if (!note || seen.has(note.id)) continue
+      insertNoteRespectingPin(notes.value, note)
+      seen.add(note.id)
+    }
+    const newest = imported[imported.length - 1]
+    currentNote.value = { ...newest }
+    currentTagInput.value = splitTags(newest.tags)
+  }
+  total.value = Math.max(total.value + imported.length, notes.value.length)
+  resetBaseline(currentNote.value)
+  isDirty.value = false
+  editMode.value = false
+  sidebarOpen.value = false
+  clearSaveState()
+  folderStore.loadFolders()
+  tagStore.loadTags().then((tags) => { allTags.value = [...tags] })
+}
+
 async function triggerImport() {
   if (!IS_DESKTOP) {
     fileInput.value?.click()
@@ -357,16 +393,9 @@ async function triggerImport() {
     const saved = await saveBeforeSwitch(currentNote.value)
     if (!saved) return
   }
-  const imported = await importNoteNativeDesktop(tagStore.activeTag ? undefined : folderStore.listParam)
-  if (!imported) return
-  insertNoteRespectingPin(notes.value, imported)
-  currentNote.value = { ...imported }
-  currentTagInput.value = []
-  resetBaseline(currentNote.value)
-  isDirty.value = false
-  editMode.value = false
-  sidebarOpen.value = false
-  clearSaveState()
+  const result = await importNotesNativeDesktop(tagStore.activeTag ? undefined : folderStore.listParam)
+  if (!result || result.cancelled || !result.imported?.length) return
+  finishBatchImport(result.imported, { insertIntoList: true })
 }
 
 async function handleImportFile(e) {
@@ -379,19 +408,15 @@ async function handleImportFile(e) {
       return
     }
   }
-  // 导入失败（_import 返回 null）不得切换编辑态——此前无条件置 editMode=false，
-  // 会把用户从编辑中的笔记踢出去；成功才收口。
+  // 导入失败（imported 为空）不得切换编辑态——此前无条件置 editMode=false，
+  // 会把用户从编辑中的笔记踢出去；至少成功 1 篇才收口。
   //
   // ⭐ v21.213（211b 实机：导入的笔记一律落到「我的笔记」）：传入当前所在文件夹
   // `folderStore.listParam`（'all' 时为 undefined，正是「不指定文件夹」语义）。
   // 桌面端经 FormData 的 folder_id 落到 Go 侧；标签筛选态与桌面/列表页一致不指定文件夹（落默认「我的笔记」）。
-  const imported = await _import(e, notes, currentNote, currentTagInput, tagStore.activeTag ? undefined : folderStore.listParam)
-  if (!imported) return
-  resetBaseline(currentNote.value)
-  isDirty.value = false
-  editMode.value = false
-  sidebarOpen.value = false
-  clearSaveState()
+  const result = await _import(e, notes, currentNote, currentTagInput, tagStore.activeTag ? undefined : folderStore.listParam)
+  if (!result || !result.imported?.length) return
+  finishBatchImport(result.imported)
 }
 
 async function selectNote(note) {

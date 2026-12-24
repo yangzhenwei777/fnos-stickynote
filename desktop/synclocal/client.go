@@ -531,10 +531,18 @@ func (cl *Client) DownloadSnapshot(id, dst string) error {
 // UploadAttachment POST /api/sync/upload（multipart：file + filename + sha256 申报）。
 // 服务端流式重算为准（ADR-003 R2）；200 即成功（幂等重传同内容亦 200）。
 func (cl *Client) UploadAttachment(filename, declaredSHA string, data []byte) error {
+	return cl.UploadAttachmentWithMeta(filename, declaredSHA, "", data)
+}
+
+// UploadAttachmentWithMeta POST /api/sync/upload（附带可选 original_name 展示名，供通用非图片附件同步保留原文件名）。
+func (cl *Client) UploadAttachmentWithMeta(filename, declaredSHA, originalName string, data []byte) error {
 	var buf bytes.Buffer
 	mw := multipart.NewWriter(&buf)
 	_ = mw.WriteField("filename", filename)
 	_ = mw.WriteField("sha256", declaredSHA)
+	if originalName != "" {
+		_ = mw.WriteField("original_name", originalName)
+	}
 	part, err := mw.CreateFormFile("file", filename)
 	if err != nil {
 		return err

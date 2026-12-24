@@ -93,7 +93,12 @@ func (o overlayFS) Open(name string) (fs.File, error) {
 	if i := strings.LastIndex(name, uploadsMarker); i >= 0 {
 		base := name[i+len(uploadsMarker):]
 		if base != "" && base == filepath.Base(base) && !strings.ContainsAny(base, `/\`) {
-			return os.Open(filepath.Join(o.uploadDir, base))
+			full := filepath.Join(o.uploadDir, base)
+			info, err := os.Lstat(full)
+			if err != nil || info.IsDir() || info.Mode()&os.ModeSymlink != 0 {
+				return nil, fs.ErrNotExist
+			}
+			return os.Open(full)
 		}
 		return nil, fs.ErrNotExist
 	}
@@ -102,8 +107,13 @@ func (o overlayFS) Open(name string) (fs.File, error) {
 
 // UploadResult binding 多值返回走结构体 DTO（wails 生成 TS class 更干净）。
 type UploadResult struct {
-	Filename string `json:"filename"`
-	URL      string `json:"url"`
+	Filename     string `json:"filename"`
+	URL          string `json:"url"`
+	OriginalName string `json:"original_name,omitempty"`
+	Size         int64  `json:"size,omitempty"`
+	MimeType     string `json:"mime_type,omitempty"`
+	Ext          string `json:"ext,omitempty"`
+	IsAttachment bool   `json:"is_attachment"`
 }
 
 // LocalService Wails 绑定面：方法签名即 JS 侧 API（Go 元数据自动生成 TS，勿手改 d.ts）。
@@ -401,8 +411,9 @@ func main() {
 			return o
 		}(),
 		AssetServer: &assetserver.Options{
-			Assets:  overlayFS{web: assets, uploadDir: filepath.Join(dir, "uploads")},
-			Handler: desktopSPAFallback{},
+			Assets:     overlayFS{web: assets, uploadDir: filepath.Join(dir, "uploads")},
+			Handler:    desktopSPAFallback{},
+			Middleware: desktopUploadAssetMiddleware(filepath.Join(dir, "uploads")),
 		},
 		OnStartup: ls.Startup,
 		OnShutdown: func(context.Context) {

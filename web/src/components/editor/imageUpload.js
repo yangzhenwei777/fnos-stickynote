@@ -8,6 +8,7 @@
 import api from '@/api/request'
 import { message } from '@/utils/message'
 import { IMAGE_MAX_EDGE, IMAGE_SKIP_TYPES } from './constants'
+import { recordSessionUploadSize } from '@/utils/attachments'
 import {
   MAX_IMAGE_UPLOAD_BYTES,
   isAnimatedImage,
@@ -80,6 +81,7 @@ export async function uploadSingleImage(file) {
     headers: { 'Content-Type': 'multipart/form-data' }
   })
   if (!data?.url) throw new Error('图片上传失败，请重试')
+  recordSessionUploadSize(data.filename || data.url, data.size ?? processed.size ?? file.size)
   return data.url
 }
 

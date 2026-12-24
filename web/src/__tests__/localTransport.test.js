@@ -40,7 +40,9 @@ beforeEach(() => {
     RenameFolder: vi.fn().mockResolvedValue(undefined),
     MoveFolder: vi.fn().mockResolvedValue(undefined),
     DeleteFolder: vi.fn().mockResolvedValue(undefined),
-    UploadBytes: vi.fn().mockResolvedValue({ filename: 'u.png', url: '/uploads/u.png' }),
+    UploadBytes: vi.fn().mockResolvedValue({ filename: 'u.png', url: '/uploads/u.png', original_name: 'a.png', size: 3, mime_type: 'image/png', ext: '.png', is_attachment: false }),
+    ListAttachments: vi.fn().mockResolvedValue({ attachments: [{ filename: 'doc1.pdf', url: '/uploads/doc1.pdf', original_name: '报告.pdf', size: 1024, mime_type: 'application/pdf', ext: '.pdf', is_attachment: true, ref_count: 1 }] }),
+    DeleteAttachment: vi.fn().mockResolvedValue({ deleted: true, message: '删除成功' }),
     ImportNote: vi.fn().mockResolvedValue({ id: 9, version: 1, title: '导入标题' })
   } } }
 })
@@ -77,12 +79,31 @@ describe('LocalTransport 路由与形状', () => {
     expect(r.data.version).toBe(8)
   })
 
-  it('POST /upload FormData → UploadBytes(name, bytes) 且响应 {url}', async () => {
+  it('POST /upload FormData → UploadBytes(name, bytes) 且透传附件完整元数据', async () => {
     const fd = new FormData()
     fd.set('file', new File([new Uint8Array([1, 2, 3])], 'a.png'))
     const r = await call({ method: 'post', url: '/api/upload', data: fd })
     expect(F().UploadBytes).toHaveBeenCalledWith('a.png', [1, 2, 3])
     expect(r.data.url).toBe('/uploads/u.png')
+    expect(r.data.filename).toBe('u.png')
+    expect(r.data.original_name).toBe('a.png')
+  })
+
+  it('GET /attachments 与 DELETE /attachments/:filename（含 409 跨笔记引用冲突与 force）', async () => {
+    const list = await call({ url: '/api/attachments', params: { note_id: 5 } })
+    expect(F().ListAttachments).toHaveBeenCalledWith(5)
+    expect(list.data.attachments).toHaveLength(1)
+
+    const delOk = await call({ method: 'delete', url: '/api/attachments/doc1.pdf', params: { exclude_note_id: 5, force: 0 } })
+    expect(F().DeleteAttachment).toHaveBeenCalledWith('doc1.pdf', 5, false)
+    expect(delOk.data.deleted).toBe(true)
+
+    F().DeleteAttachment.mockResolvedValueOnce({ conflict: true, ref_count: 2, error: '仍被其他 2 篇笔记引用' })
+    await expect(call({ method: 'delete', url: '/api/attachments/doc1.pdf', params: { exclude_note_id: 5 } }))
+      .rejects.toMatchObject({ response: { status: 409, data: { ref_count: 2 } } })
+
+    await call({ method: 'delete', url: '/api/attachments/doc1.pdf', params: { exclude_note_id: 5, force: 1 } })
+    expect(F().DeleteAttachment).toHaveBeenLastCalledWith('doc1.pdf', 5, true)
   })
 
   it('GET /notes/tags 包 {tags}；PUT/DELETE /notes/tags 走 RenameTag/DeleteTag；GET /folders 包 {folders}；create 201', async () => {

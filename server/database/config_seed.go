@@ -17,6 +17,7 @@ var configDescriptions = map[string]string{
 	"max_notes_per_user":       "每用户最大笔记数",
 	"cors_origins":             "CORS 跨域白名单（逗号分隔；* 全放行；空=仅同源）",
 	"max_storage_mb_per_user":  "每用户上传存储总配额（MB，0=不限）",
+	"max_attachment_mb":        "单个附件或图片上传的大小上限（MB，默认 30；范围 1~512）",
 	"max_note_content_kb":      "用户每条笔记的大小上限（KB），超出将无法保存。0=不限制",
 	"trash_retention_days":     "回收站自动清理天数（0=永久保留）",
 	"share_enabled":            "允许创建分享链接（公开只读）",
@@ -83,6 +84,19 @@ func ensureNetworkConfigs() error {
 		"listen_ipv6", "false", ConfigDescription("listen_ipv6"),
 	); err != nil {
 		return fmt.Errorf("ensure config listen_ipv6: %w", err)
+	}
+	return nil
+}
+
+// ensureAttachmentConfig 幂等补入单文件附件大小上限配置。
+// 环境变量 UPLOAD_MAX_MB 仅在键首次创建且为 1~512 整数时作为初始值，之后以系统配置页/数据库为准。
+func ensureAttachmentConfig() error {
+	value := envIntOr("UPLOAD_MAX_MB", "30", 1, 512)
+	if _, err := DB.Exec(
+		"INSERT OR IGNORE INTO configs (key, value, description) VALUES (?, ?, ?)",
+		"max_attachment_mb", value, ConfigDescription("max_attachment_mb"),
+	); err != nil {
+		return fmt.Errorf("ensure config max_attachment_mb: %w", err)
 	}
 	return nil
 }

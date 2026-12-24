@@ -145,7 +145,8 @@
 //   ② useEditor 生命周期胶水 + 内容回流（scheduleEmit/flushContent）+ toolbarTick 驱动留本组件；
 //   ③ 与 NotesView 的弹框组件化联动（另立项）。
 import { useEditor, EditorContent } from '@tiptap/vue-3'
-import { watch, ref } from 'vue'
+import { watch, ref, inject } from 'vue'
+import '@/styles/attachment-capsule.css'
 import StarterKit from '@tiptap/starter-kit'
 // v21.109 tiptap 3.x 迁移：Placeholder 并入 @tiptap/extensions（命名导入；本项目仅用 placeholder 文本，
 // 被移除的 considerAnyAsEmpty 选项未使用）
@@ -188,11 +189,16 @@ import { useTableInteractions } from './editor/useTableInteractions'
 import { useEditorContextMenu } from './editor/useEditorContextMenu'
 import { EMIT_DEBOUNCE, EMIT_MAX_WAIT } from './editor/constants'
 import { FontFamily, FontSize, ResizableImage, IndentParagraph, StickyTaskItem } from './editor/extensions'
+import { AttachmentNode } from './editor/attachmentNode'
 // v2.2.1（用户反馈 2b）：Markdown 粘贴转换迁移至官方 editorProps.handlePaste（防双插）
 import { isMarkdownPaste, mdToHtml } from './editor/pasteMarkdown'
 import { IS_DESKTOP } from '@/api/local/transport'
 import { readDesktopClipboardPayload } from '@/api/local/desktopNativeFile'
 import { inspectHtmlImages } from '@/utils/imageDetect'
+import { classifyUploadFiles } from '@/utils/attachments'
+import { uploadAttachment } from '@/api/attachments'
+import { ATTACHMENT_ACTIONS_KEY } from '@/composables/useAttachmentUploadQueue'
+import { message } from '@/utils/message'
 import {
   extractClipboardImageFiles,
   uploadAndInsertImageFiles,
@@ -210,6 +216,54 @@ const props = defineProps({
 })
 
 const emit = defineEmits(['update:modelValue', 'ready'])
+const attachmentActions = inject(ATTACHMENT_ACTIONS_KEY, null)
+
+function extractAllTransferFiles(dt) {
+  if (!dt) return []
+  const files = []
+  const seen = new Set()
+  const push = (f) => {
+    if (!f) return
+    const key = `${f.name || ''}|${f.size || 0}|${f.type || ''}|${f.lastModified || 0}`
+    if (seen.has(key)) return
+    seen.add(key)
+    files.push(f)
+  }
+  if (dt.files && dt.files.length) {
+    for (const f of Array.from(dt.files)) push(f)
+  }
+  if (dt.items && dt.items.length) {
+    for (const item of Array.from(dt.items)) {
+      if (item.kind === 'file') {
+        const f = typeof item.getAsFile === 'function' ? item.getAsFile() : null
+        if (f) push(f)
+      }
+    }
+  }
+  return files
+}
+
+async function handleNonImageAttachments(ed, attachments, rejected) {
+  if (attachments.length) {
+    if (typeof attachmentActions?.enqueueFiles === 'function') {
+      attachmentActions.enqueueFiles(attachments)
+    } else if (ed) {
+      for (const file of attachments) {
+        try {
+          const uploaded = await uploadAttachment(file)
+          ed.chain().focus().insertAttachment(uploaded).run()
+        } catch (err) {
+          message.errorOnce(err?.response?.data?.error || err?.message || `附件「${file.name}」上传失败`)
+        }
+      }
+    }
+  }
+  if (rejected.length) {
+    const first = rejected[0]
+    const more = rejected.length > 1 ? ` 等 ${rejected.length} 个文件` : ''
+    message.warning(`${first.reason}（${first.file?.name || '未知文件'}${more}）`)
+  }
+}
 
 // ---- 工具栏线性图标（Feather/Lucide 风格，参照为知笔记扁平线框设计）----
 
@@ -349,6 +403,10 @@ const editor = useEditor({
       const text = cd.getData('text/plain') || ''
       const html = cd.getData('text/html') || ''
       const files = extractClipboardImageFiles(cd)
+      const allFiles = extractAllTransferFiles(cd)
+      const { attachments: nonImageAttachments, rejected: rejectedFiles } = classifyUploadFiles(
+        allFiles.filter((f) => !files.includes(f))
+      )
       const htmlInfo = inspectHtmlImages(html)
       const hasAnimatedFile = files.some(f => /^(image\/gif|image\/apng)$/i.test(f.type || '') || /\.(gif|apng)$/i.test(f.name || ''))
 
@@ -357,27 +415,43 @@ const editor = useEditor({
         pasteHtmlWithEmbeddedImages(editor.value, html)
         return true
       }
-      if (files.length > 0 && !(text && isMarkdownPaste(text))) {
+      if ((files.length > 0 || nonImageAttachments.length > 0 || rejectedFiles.length > 0) && !(text && isMarkdownPaste(text))) {
         event.preventDefault()
-        uploadAndInsertImageFiles(editor.value, files)
+        if (files.length > 0) {
+          uploadAndInsertImageFiles(editor.value, files)
+        }
+        if (nonImageAttachments.length > 0 || rejectedFiles.length > 0) {
+          handleNonImageAttachments(editor.value, nonImageAttachments, rejectedFiles)
+        }
         return true
       }
-      if (IS_DESKTOP && !text && !html && files.length === 0) {
+      if (IS_DESKTOP && !text && !html && allFiles.length === 0) {
         event.preventDefault()
         readDesktopClipboardPayload().then((payload) => {
           const ed = editor.value
           if (!ed || !payload) return
-          if (payload.kind === 'images' && Array.isArray(payload.urls) && payload.urls.length) {
+          if ((payload.kind === 'images' || payload.kind === 'mixed') && Array.isArray(payload.urls) && payload.urls.length) {
             for (const url of payload.urls) {
               ed.chain().focus().insertContent(`<img src="${url}" alt="图片" />`).run()
             }
-          } else if (payload.kind === 'text' && payload.text) {
+          }
+          if ((payload.kind === 'attachments' || payload.kind === 'mixed') && Array.isArray(payload.attachments) && payload.attachments.length) {
+            for (const att of payload.attachments) {
+              if (att?.url || att?.src) {
+                ed.chain().focus().insertAttachment(att).run()
+              }
+            }
+          }
+          if (payload.kind === 'text' && payload.text) {
             if (isMarkdownPaste(payload.text)) {
               const converted = mdToHtml(payload.text)
               ed.chain().focus().insertContent(converted !== payload.text ? converted : payload.text).run()
             } else {
               ed.chain().focus().insertContent(payload.text).run()
             }
+          }
+          if (payload.skipped_files > 0) {
+            message.warning(`已跳过 ${payload.skipped_files} 个不支持或超限的剪贴板文件`)
           }
         }).catch(() => { /* ignore fallback error */ })
         return true
@@ -396,8 +470,9 @@ const editor = useEditor({
     },
     handleDrop: (view, event, _slice, moved) => {
       if (moved) return false
-      const files = extractClipboardImageFiles(event.dataTransfer)
-      if (!files.length) return false
+      const allFiles = extractAllTransferFiles(event.dataTransfer)
+      if (!allFiles.length) return false
+      const { images, attachments, rejected } = classifyUploadFiles(allFiles)
       event.preventDefault()
       try {
         const coords = view.posAtCoords({ left: event.clientX, top: event.clientY })
@@ -405,7 +480,12 @@ const editor = useEditor({
           editor.value?.commands.setTextSelection(coords.pos)
         }
       } catch { /* fallback to current selection */ }
-      uploadAndInsertImageFiles(editor.value, files)
+      if (images.length) {
+        uploadAndInsertImageFiles(editor.value, images)
+      }
+      if (attachments.length || rejected.length) {
+        handleNonImageAttachments(editor.value, attachments, rejected)
+      }
       return true
     },
     handleKeyDown: (view, event) => handleEditorKeyDown(view, event)
@@ -442,6 +522,7 @@ const editor = useEditor({
       inline: false,
       allowBase64: true
     }),
+    AttachmentNode,
     CodeBlockLowlight.configure({
       lowlight
     }),
@@ -549,6 +630,7 @@ function handleContentContextMenu(e) {
   const target = e.target
   if (!(target instanceof Element)) return
   if ((target.tagName || '').toUpperCase() === 'IMG') return
+  if (target.closest('.sn-att-node-wrap, span[data-type="attachment"]')) return
   if (target.closest('.ProseMirror table td, .ProseMirror table th')) {
     closeEditorContextMenu()
     onEditorContextMenu(e)

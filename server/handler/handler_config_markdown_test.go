@@ -162,10 +162,40 @@ func TestConfigHandlers(t *testing.T) {
 			t.Fatalf("applier 调用序列不符: %+v", applied)
 		}
 	})
+	t.Run("UpdateConfig max_attachment_mb 合法更新并触发回调", func(t *testing.T) {
+		notified := false
+		model.RegisterUploadConfigListener(func() { notified = true })
+		c, w := newNoteContext("PUT", "/api/configs/max_attachment_mb", `{"value":"128"}`)
+		c.Params = gin.Params{{Key: "key", Value: "max_attachment_mb"}}
+		c.Set("userID", int64(1))
+		c.Set("username", "admin")
+		UpdateConfig(c)
+		if w.Code != http.StatusOK {
+			t.Fatalf("max_attachment_mb=128 应 200, got %d body=%s", w.Code, w.Body.String())
+		}
+		if v, _ := model.GetConfig("max_attachment_mb"); v != "128" {
+			t.Fatalf("max_attachment_mb 应落库 128, got %q", v)
+		}
+		if !notified {
+			t.Fatal("更新 max_attachment_mb 应触发 NotifyUploadConfigChanged")
+		}
+	})
+	t.Run("UpdateConfig max_attachment_mb 越界拒绝", func(t *testing.T) {
+		for _, bad := range []string{"0", "-1", "513", "abc"} {
+			c, w := newNoteContext("PUT", "/api/configs/max_attachment_mb", `{"value":"`+bad+`"}`)
+			c.Params = gin.Params{{Key: "key", Value: "max_attachment_mb"}}
+			c.Set("userID", int64(1))
+			c.Set("username", "admin")
+			UpdateConfig(c)
+			if w.Code != http.StatusBadRequest {
+				t.Fatalf("max_attachment_mb=%q 应 400, got %d body=%s", bad, w.Code, w.Body.String())
+			}
+		}
+	})
 }
 
 func TestIsConfigKeyAllowed(t *testing.T) {
-	allowed := []string{"cors_origins", "max_notes_per_user", "max_storage_mb_per_user", "max_note_content_kb", "trash_retention_days", "allow_register", "site_title", "share_enabled", "history_max_per_note", "history_retention_days", "history_max_total_mb", "admin_log_retention_days", "listen_ipv6"}
+	allowed := []string{"cors_origins", "max_notes_per_user", "max_storage_mb_per_user", "max_attachment_mb", "max_note_content_kb", "trash_retention_days", "allow_register", "site_title", "share_enabled", "history_max_per_note", "history_retention_days", "history_max_total_mb", "admin_log_retention_days", "listen_ipv6"}
 	blocked := []string{"evil", "register_enabled", "allow_external_images", ""}
 	for _, k := range allowed {
 		if !isConfigKeyAllowed(k) {
@@ -183,6 +213,7 @@ func TestValidateConfigValue(t *testing.T) {
 	valid := map[string]string{
 		"max_notes_per_user":       "0",
 		"max_storage_mb_per_user":  "1024",
+		"max_attachment_mb":        "30",
 		"max_note_content_kb":      "100",
 		"trash_retention_days":     "30",
 		"allow_register":           "true",
@@ -196,6 +227,7 @@ func TestValidateConfigValue(t *testing.T) {
 	invalid := map[string]string{
 		"max_notes_per_user":       "-1",
 		"max_storage_mb_per_user":  "abc",
+		"max_attachment_mb":        "0",
 		"max_note_content_kb":      "2000000",
 		"trash_retention_days":     "-3",
 		"allow_register":           "yes",
@@ -205,6 +237,16 @@ func TestValidateConfigValue(t *testing.T) {
 		"history_max_total_mb":     "63",
 		"admin_log_retention_days": "-1",
 		"listen_ipv6":              "yes",
+	}
+	for _, v := range []string{"1", "30", "512"} {
+		if err := validateConfigValue("max_attachment_mb", v); err != nil {
+			t.Errorf("max_attachment_mb=%q 应合法: %v", v, err)
+		}
+	}
+	for _, v := range []string{"0", "-1", "513", "abc"} {
+		if err := validateConfigValue("max_attachment_mb", v); err == nil {
+			t.Errorf("max_attachment_mb=%q 应非法", v)
+		}
 	}
 	for _, v := range []string{"0", "180", "3650"} {
 		if err := validateConfigValue("admin_log_retention_days", v); err != nil {

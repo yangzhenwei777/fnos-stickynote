@@ -3,8 +3,7 @@ package main
 // local_crud_bindings.go —— LocalService 笔记/文件夹/附件基础 CRUD 绑定（TD-009 拆分，零行为变化）。
 
 import (
-	"crypto/sha256"
-	"encoding/hex"
+	"errors"
 	"log"
 	"stickynote-desktop/synclocal"
 	"stickynote/database"
@@ -195,19 +194,19 @@ func (l *LocalService) DeleteFolder(id int64) error {
 	return nil
 }
 
-// ---- 附件（bytes 进，/uploads 出；预览经 overlayFS 直读） ----
+// ---- 附件（bytes 进，/uploads 出；预览/下载经 AssetServer 中间件直读） ----
 
 func (l *LocalService) UploadBytes(originalName string, data []byte) (*UploadResult, error) {
-	name, url, err := l.uploader.SaveBytes(l.userID, originalName, data)
+	if l.uploader == nil {
+		return nil, errors.New("DESKTOP_UPLOADER_NOT_READY")
+	}
+	res, err := l.uploader.SaveUploadBytes(l.userID, originalName, data)
 	if err != nil {
 		return nil, err
 	}
-	// P1 批次3：登记上传账本（push 预传据此免传/重传；sha 内存直算）。
-	h := sha256.Sum256(data)
-	if jerr := synclocal.MarkAttachmentLocal(database.DB, name, hex.EncodeToString(h[:]), int64(len(data))); jerr != nil {
-		log.Printf("[sync] attachment journal mark failed %s: %v", name, jerr)
-	}
-	return &UploadResult{Filename: name, URL: url}, nil
+	// P1 批次3：登记上传账本（push 预传据此免传/重传）。
+	journalLocalUpload(res)
+	return toDesktopUploadResult(res), nil
 }
 
 // AppInfo 就绪探测与运行参数回传。

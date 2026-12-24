@@ -19,7 +19,7 @@ describe('工具栏交互特征（按钮↔editor 接线）', () => {
   it('工具栏渲染出 撤销/恢复/清除格式/快捷键说明 按钮且带快捷键提示', async () => {
     const wrapper = mount(TiptapEditor, { props: { modelValue: '<p>hello</p>' } })
     await ready(wrapper)
-    for (const t of ['撤销 (Ctrl+Z)', '恢复 (Ctrl+Y / Ctrl+Shift+Z)', '清除格式', '粗体 (Ctrl+B)', '快捷键说明']) {
+    for (const t of ['撤销 (Ctrl+Z)', '恢复 (Ctrl+Y / Ctrl+Shift+Z)', '清除格式', '粗体 (Ctrl+B)', '插入图片', '插入附件', '快捷键说明']) {
       expect(wrapper.find(`button[title="${t}"]`).exists()).toBe(true)
     }
     wrapper.unmount()

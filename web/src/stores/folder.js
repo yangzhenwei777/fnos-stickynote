@@ -220,21 +220,37 @@ export const useFolderStore = defineStore('folder', () => {
     clearGrants()
   }
 
-  async function loadFolders() {
+  let loadInFlight = null
+  let loadSeq = 0
+
+  async function loadFolders(options = {}) {
+    const force = options === true || options?.force === true
+    if (loadInFlight && !force) return loadInFlight
+    const seq = ++loadSeq
+    const task = (async () => {
+      try {
+        const { data } = await getFolders()
+        if (seq === loadSeq) {
+          folders.value = data.folders || []
+          loaded.value = true
+        }
+      } catch {
+        if (seq === loadSeq) message.error('加载文件夹失败')
+      }
+      // 当前选中的文件夹若已锁定且本会话未解锁，回退到「全部笔记」，避免停在不可见视图
+      const active = activeFolder.value
+      if (active && isFolderLocked(active)) {
+        activeFolderId.value = 'all'
+        bumpNotesRefresh()
+      }
+      return folders.value
+    })()
+    loadInFlight = task
     try {
-      const { data } = await getFolders()
-      folders.value = data.folders || []
-      loaded.value = true
-    } catch {
-      message.error('加载文件夹失败')
+      return await task
+    } finally {
+      if (loadInFlight === task) loadInFlight = null
     }
-    // 当前选中的文件夹若已锁定且本会话未解锁，回退到「全部笔记」，避免停在不可见视图
-    const active = activeFolder.value
-    if (active && isFolderLocked(active)) {
-      activeFolderId.value = 'all'
-      bumpNotesRefresh()
-    }
-    return folders.value
   }
 
   async function createNewFolder(name, parentId = null) {

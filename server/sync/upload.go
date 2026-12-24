@@ -45,8 +45,6 @@ var syncUploadLocks sync.Map // per-user 串行化（sync 通道内部竞态；�
 
 var syncFilenameRe = regexp.MustCompile(`^[0-9a-fA-F-]{36}\.[a-zA-Z0-9]{1,10}$`)
 
-var syncAllowedExts = app.AllowedUploadExts
-
 func syncUserLock(uid int64) *sync.Mutex {
 	v, _ := syncUploadLocks.LoadOrStore(uid, &sync.Mutex{})
 	return v.(*sync.Mutex)
@@ -71,6 +69,7 @@ func SyncUpload(c *gin.Context) {
 	}
 	name := strings.TrimSpace(c.PostForm("filename"))
 	declared := strings.TrimSpace(strings.ToLower(c.PostForm("sha256")))
+	rawOriginal := strings.TrimSpace(c.PostForm("original_name"))
 	if !syncFilenameRe.MatchString(name) {
 		c.JSON(http.StatusBadRequest, gin.H{"error": "filename must be uuid.ext", "code": syncspec.CodeBatchProtocol})
 		return
@@ -80,16 +79,11 @@ func SyncUpload(c *gin.Context) {
 		return
 	}
 	ext := strings.ToLower(filepath.Ext(name))
-	if _, ok := syncAllowedExts[ext]; !ok {
-		c.JSON(http.StatusBadRequest, gin.H{"error": "仅支持 jpg、png、gif、webp、apng 格式", "code": syncspec.CodeBatchProtocol})
+	if !app.IsAllowedUploadExt(ext) {
+		c.JSON(http.StatusBadRequest, gin.H{"error": "不支持的文件格式，仅支持常见图片与受控附件", "code": syncspec.CodeBatchProtocol})
 		return
 	}
-	maxMB := 30
-	if v := os.Getenv("UPLOAD_MAX_MB"); v != "" {
-		if n, err := strconv.Atoi(v); err == nil && n > 0 {
-			maxMB = n
-		}
-	}
+	maxMB := model.GetUploadMaxMB()
 	if file.Size > int64(maxMB)*1024*1024 {
 		c.JSON(http.StatusBadRequest, gin.H{"error": fmt.Sprintf("文件超过大小限制（%dMB）", maxMB), "code": syncspec.CodeBatchProtocol})
 		return
@@ -147,17 +141,23 @@ func SyncUpload(c *gin.Context) {
 		return
 	}
 	defer src.Close()
-	if _, verr := app.ValidateImageStream(ext, src); verr != nil {
+	mimeType, isAttachment, verr := app.ValidateUploadStream(ext, src)
+	if verr != nil {
 		switch {
 		case errors.Is(verr, app.ErrImageTooLargeDim):
 			c.JSON(http.StatusBadRequest, gin.H{"error": fmt.Sprintf("图片分辨率过大（单边上限 %dpx），已拒绝", app.MaxImageDimension), "code": syncspec.CodeBatchProtocol})
 		case errors.Is(verr, app.ErrImageCorrupt):
 			c.JSON(http.StatusBadRequest, gin.H{"error": "图片文件已损坏或格式异常，已拒绝", "code": syncspec.CodeBatchProtocol})
 		default:
-			c.JSON(http.StatusBadRequest, gin.H{"error": "文件内容与图片格式不符，已拒绝", "code": syncspec.CodeBatchProtocol})
+			if app.IsAllowedImageExt(ext) {
+				c.JSON(http.StatusBadRequest, gin.H{"error": "文件内容与图片格式不符，已拒绝", "code": syncspec.CodeBatchProtocol})
+			} else {
+				c.JSON(http.StatusBadRequest, gin.H{"error": "文件内容与附件格式不符，已拒绝", "code": syncspec.CodeBatchProtocol})
+			}
 		}
 		return
 	}
+	safeOriginal := app.SanitizeOriginalFilename(rawOriginal, name)
 	// magic 嗅探消费了前 512B，重开全量流做哈希落盘。
 	src2, err := file.Open()
 	if err != nil {
@@ -196,7 +196,7 @@ func SyncUpload(c *gin.Context) {
 		return
 	}
 	if !exists {
-		if err := model.RecordUploadHashed(name, uid, file.Size, computed); err != nil {
+		if err := model.RecordUploadWithMeta(name, uid, file.Size, computed, safeOriginal, mimeType, ext, isAttachment); err != nil {
 			_ = os.Remove(savePath)
 			c.JSON(http.StatusInternalServerError, gin.H{"error": "记录上传文件失败", "code": "INTERNAL"})
 			return
@@ -209,7 +209,17 @@ func SyncUpload(c *gin.Context) {
 			logger.Error("sync upload sha persist failed %s: %v", name, err)
 		}
 	}
-	c.JSON(http.StatusOK, gin.H{"filename": name, "url": "/uploads/" + name, "sha256": computed, "size": file.Size, "status": "staged"})
+	c.JSON(http.StatusOK, gin.H{
+		"filename":      name,
+		"url":           "/uploads/" + name,
+		"sha256":        computed,
+		"size":          file.Size,
+		"original_name": safeOriginal,
+		"mime_type":     mimeType,
+		"ext":           ext,
+		"is_attachment": isAttachment,
+		"status":        "staged",
+	})
 }
 
 // checkAttachmentRefs push 校验（ADR-004 R3）：payload refs 必须已在服务端存在且归属本人。

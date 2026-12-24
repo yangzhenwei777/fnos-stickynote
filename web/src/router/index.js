@@ -4,6 +4,7 @@ import { getSetupStatus } from '@/api/auth'
 import { message } from '@/utils/message'
 import { IS_DESKTOP } from '@/api/local/transport'
 import { detectBase } from '@/utils/appBase'
+import { canReloadForUpdate } from '@/utils/swUpdate'
 import { authStatus, desktopBridgeAvailable } from '@/api/local/desktopApi'
 
 const routes = [
@@ -212,8 +213,8 @@ router.beforeEach(async (to, from, next) => {
     await auth.tryRefresh()
   }
 
-  // 首次访问检查：如果没有用户，跳转到管理员注册
-  if (to.path === '/login' || to.path === '/') {
+  // 首次访问检查：仅在未登录时探测是否为首装，已登录会话无需重复请求
+  if ((to.path === '/login' || to.path === '/') && !auth.isAuthenticated) {
     try {
       const { data } = await getSetupStatus()
       if (data.needs_setup && to.path !== '/register') {
@@ -254,6 +255,10 @@ const CHUNK_ERR_RE = /Failed to fetch dynamically imported module|Importing a mo
 router.onError((err, to) => {
   const msg = String((err && err.message) || err || '')
   if (!CHUNK_ERR_RE.test(msg)) return
+  if (!canReloadForUpdate()) {
+    message.warning('页面资源已更新，请先保存当前编辑内容后再刷新')
+    return
+  }
   try {
     if (sessionStorage.getItem(CHUNK_RELOAD_FLAG) === '1') return
     sessionStorage.setItem(CHUNK_RELOAD_FLAG, '1')

@@ -283,9 +283,18 @@ func (w *Worker) applyResult(r syncspec.OpResult, b batch) (bool, error) {
 					return false, err
 				}
 			} else {
-				if _, err := w.db.Exec(`UPDATE notes SET version = ? WHERE sync_id = ? AND version < ?`,
-					r.ServerVersion, entity, r.ServerVersion); err != nil {
-					return false, err
+				var hasPending int
+				_ = w.db.QueryRow(`SELECT COUNT(*) FROM sync_outbox WHERE entity_sync_id = ? AND status = 'PENDING'`, entity).Scan(&hasPending)
+				if r.UpdatedAt != "" && hasPending == 0 {
+					if _, err := w.db.Exec(`UPDATE notes SET version = CASE WHEN version < ? THEN ? ELSE version END, updated_at = ? WHERE sync_id = ?`,
+						r.ServerVersion, r.ServerVersion, r.UpdatedAt, entity); err != nil {
+						return false, err
+					}
+				} else {
+					if _, err := w.db.Exec(`UPDATE notes SET version = ? WHERE sync_id = ? AND version < ?`,
+						r.ServerVersion, entity, r.ServerVersion); err != nil {
+						return false, err
+					}
 				}
 			}
 			// §50：后续 PENDING 以最新服务端版本为 CAS 基点。
@@ -478,7 +487,9 @@ func (w *Worker) ensureRefUploads(b *batch) error {
 				h := sha256.Sum256(data)
 				sha = hex.EncodeToString(h[:])
 			}
-			if uerr := w.cl.UploadAttachment(r.Filename, sha, data); uerr != nil {
+			var origName string
+			_ = w.db.QueryRow(`SELECT COALESCE(original_name, '') FROM uploads WHERE filename = ?`, r.Filename).Scan(&origName)
+			if uerr := w.cl.UploadAttachmentWithMeta(r.Filename, sha, origName, data); uerr != nil {
 				var sue *SyncUploadError
 				if errors.As(uerr, &sue) && (sue.Code == syncspec.CodeUploadHashMismatch || sue.Code == syncspec.CodeUploadIdentityConflict) {
 					conflict = true

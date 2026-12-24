@@ -14,16 +14,30 @@ export const useTagStore = defineStore('tag', () => {
   const loaded = ref(false)
   const tagRefreshTick = ref(0)
 
-  async function loadTags() {
+  let loadInFlight = null
+  let loadSeq = 0
+
+  async function loadTags(options = {}) {
+    const force = options === true || options?.force === true
+    if (loadInFlight && !force) return loadInFlight
+    const seq = ++loadSeq
+    const task = (async () => {
+      try {
+        const { data } = await getTags()
+        if (seq === loadSeq) {
+          const list = Array.isArray(data?.tags) ? data.tags : []
+          // v2.7.3：严格保留后端 user_tags.sort_order 顺序，不再强制前端按拼音重排
+          tags.value = [...list]
+          loaded.value = true
+        }
+      } catch { /* keep previous tags */ }
+      return tags.value
+    })()
+    loadInFlight = task
     try {
-      const { data } = await getTags()
-      const list = Array.isArray(data?.tags) ? data.tags : []
-      // v2.7.3：严格保留后端 user_tags.sort_order 顺序，不再强制前端按拼音重排
-      tags.value = [...list]
-      loaded.value = true
-      return tags.value
-    } catch {
-      return tags.value
+      return await task
+    } finally {
+      if (loadInFlight === task) loadInFlight = null
     }
   }
 

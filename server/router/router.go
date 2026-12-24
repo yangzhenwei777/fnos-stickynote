@@ -2,13 +2,14 @@ package router
 
 import (
 	"bytes"
+	"compress/gzip"
+	"fmt"
 	"io/fs"
 	"net/http"
 	"os"
 	"path/filepath"
 	"strings"
 
-	"github.com/gin-contrib/gzip"
 	"github.com/gin-gonic/gin"
 	"stickynote/appbase"
 	"stickynote/handler"
@@ -68,12 +69,9 @@ func Setup(uploadDir string, webDir string) http.Handler {
 			}
 		}
 	})
-	// gzip：压缩文本类响应（JS 373KB→约 124KB）。图片本身已压缩，
-	// 再 gzip 纯浪费 CPU，故按扩展名排除图片类型。
-	r.Use(gzip.Gzip(gzip.DefaultCompression,
-		gzip.WithExcludedExtensions([]string{".png", ".jpg", ".jpeg", ".gif", ".webp", ".ico", ".snbak"}),
-		gzip.WithExcludedPaths([]string{"/api/backup/download", "/api/sync/snapshot/"}), // 归档/快照 zip 已压缩，二次 gzip 纯耗 CPU
-	))
+	// gzip：仅压缩 GET 的可压缩文本响应；HEAD/Range/206/二进制媒体原样透传，
+	// 统一写入 Vary: Accept-Encoding 并消除 HEAD 非法 Content-Length: -1。
+	r.Use(middleware.Gzip(gzip.DefaultCompression))
 
 	r.GET("/health", handler.Health)
 
@@ -103,7 +101,9 @@ func Setup(uploadDir string, webDir string) http.Handler {
 		apiPublic.GET("/health", handler.Health)
 		apiPublic.POST("/auth/verify-totp", handler.VerifyTOTP) // v20.2 TOTP 登录第二步
 		// 2.6.0 分享链接公开只读端点（凭 token，无登录；全局限流已覆盖）
+		// 2.7.8-5 开放受控分享媒体端点（使用 /files/:name 彻底避开 /uploads/ 子路径锚点）
 		apiPublic.GET("/share/:token", handler.GetSharedNote)
+		apiPublic.GET("/share/:token/files/:name", handler.ServeSharedUpload)
 
 		// Authenticated（16MB 小接口组）
 		auth := apiPublic.Group("", middleware.RequireAuth())
@@ -144,6 +144,14 @@ func Setup(uploadDir string, webDir string) http.Handler {
 		auth.POST("/notes/:id/share", handler.CreateNoteShare)
 		auth.GET("/notes/:id/shares", handler.ListNoteShares)
 		auth.DELETE("/notes/:id/shares/:share_id", handler.RevokeNoteShare)
+		// 2.7.8-5 桌面端按 sync_id 寻址的单篇分享链接管理
+		auth.POST("/notes/by-sync/:sync_id/share", handler.CreateNoteShareBySyncID)
+		auth.GET("/notes/by-sync/:sync_id/shares", handler.ListNoteSharesBySyncID)
+		auth.DELETE("/notes/by-sync/:sync_id/shares/:share_id", handler.RevokeNoteShareBySyncID)
+		// 2.7.8-4 个人中心【我的分享】：全量生效中分享列表、实时切换附件下载权限、立即撤销
+		auth.GET("/shares", handler.ListUserShares)
+		auth.PATCH("/shares/:share_id", handler.UpdateUserShare)
+		auth.DELETE("/shares/:share_id", handler.RevokeUserShare)
 		// v21.86 文件夹：默认"我的笔记"为虚拟项（folder_id IS NULL），自定义文件夹 CRUD
 		auth.GET("/folders", handler.ListFolders)
 		auth.POST("/folders", handler.CreateFolder)
@@ -175,6 +183,9 @@ func Setup(uploadDir string, webDir string) http.Handler {
 		auth.PUT("/notes/:id/pin", handler.PinNote)
 		// 配额（v19.1）：返回当前用户的笔记数/存储占用/上限
 		auth.GET("/quota", handler.GetQuota)
+		// 附件管理（列出当前用户/指定笔记附件、校验引用并删除）
+		auth.GET("/attachments", handler.ListAttachments)
+		auth.DELETE("/attachments/:filename", handler.DeleteAttachment)
 		// 笔记加密（v20.0）：加锁/解锁/验证密码
 		auth.PUT("/notes/:id/encrypt", handler.EncryptNote)
 		auth.DELETE("/notes/:id/encrypt", handler.DecryptNote)
@@ -310,9 +321,12 @@ func Setup(uploadDir string, webDir string) http.Handler {
 			// （v21.18 删 unreachable code 时误删了此 fallback，本次恢复）
 			// v21.47：webDir 默认 ./www 但本地/CI 无 www 目录时，磁盘检查失败必须回退 embed，
 			// 否则 embed 里的真实静态资源（/assets/*）全部 404（此前仅 webDir=="" 才查 embed）
-			if hasAppStaticFile(webDir, distFS, path) {
+			if info := appStaticFileInfo(webDir, distFS, path); info != nil {
 				// v2.1.2：交给 FileServer 的必须是**剥离前缀后**的路径
 				c.Request.URL.Path = path
+				if c.Writer.Header().Get("ETag") == "" {
+					c.Writer.Header().Set("ETag", fmt.Sprintf(`"%x-%x"`, info.ModTime().Unix(), info.Size()))
+				}
 				fileServer.ServeHTTP(c.Writer, c.Request)
 				return
 			}
@@ -404,24 +418,28 @@ func legacyAdminRoute(p string) (string, bool) {
 	return "", false
 }
 
-func hasAppStaticFile(webDir string, distFS fs.FS, p string) bool {
+func appStaticFileInfo(webDir string, distFS fs.FS, p string) fs.FileInfo {
 	if webDir != "" {
 		// v21.90 P2（审计低危项）：改用 filepath.Join 消除双斜杠拼接；
 		// http.FileServer 本身拒绝 ..，此处为工程规范收敛。
 		if info, err := os.Stat(filepath.Join(webDir, p)); err == nil && !info.IsDir() {
-			return true
+			return info
 		}
 	}
 	if distFS != nil {
 		name := strings.TrimPrefix(p, "/")
 		if name == "" {
-			return false
+			return nil
 		}
 		if info, err := fs.Stat(distFS, name); err == nil && !info.IsDir() {
-			return true
+			return info
 		}
 	}
-	return false
+	return nil
+}
+
+func hasAppStaticFile(webDir string, distFS fs.FS, p string) bool {
+	return appStaticFileInfo(webDir, distFS, p) != nil
 }
 
 // readIndexHTML 读取 index.html（webDir 优先，embed 兜底）。
