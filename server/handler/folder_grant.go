@@ -42,6 +42,7 @@ func folderGrants(c *gin.Context) map[int64]struct{} {
 	}
 	tvAny, _ := c.Get("tokenVersion")
 	tv, _ := tvAny.(int64)
+	sid := c.GetString("sessionID")
 
 	parts := strings.Split(raw, ",")
 	if len(parts) > 50 {
@@ -64,6 +65,9 @@ func folderGrants(c *gin.Context) map[int64]struct{} {
 			continue // 过期/篡改/格式错：忽略该令牌
 		}
 		if g.UserID != uid || g.TokenVersion != tv {
+			continue
+		}
+		if g.SessionID != "" && g.SessionID != sid {
 			continue
 		}
 		if seen[g.FolderID] {
@@ -157,5 +161,6 @@ func issueFolderGrant(c *gin.Context, folderID int64, hash string) (string, time
 	uid := uidAny.(int64)
 	tvAny, _ := c.Get("tokenVersion")
 	tv, _ := tvAny.(int64)
-	return auth.SignFolderGrant(uid, folderID, tv, model.FolderFingerprint(hash))
+	sid := c.GetString("sessionID")
+	return auth.SignFolderGrantWithSession(uid, folderID, tv, model.FolderFingerprint(hash), sid)
 }

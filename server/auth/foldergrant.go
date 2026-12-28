@@ -28,6 +28,7 @@ type FolderGrant struct {
 	UserID       int64  `json:"uid"`
 	FolderID     int64  `json:"fid"`
 	TokenVersion int64  `json:"tv"`
+	SessionID    string `json:"sid,omitempty"`
 	Fingerprint  string `json:"fp"`
 	ExpiresAt    int64  `json:"exp"`
 }
@@ -38,14 +39,21 @@ func folderGrantKey() []byte {
 	return mac.Sum(nil)
 }
 
-// SignFolderGrant 签发单个文件夹的解锁令牌。
+// SignFolderGrant 签发单个文件夹的解锁令牌（兼容无 sessionID 的旧单测调用）。
 func SignFolderGrant(userID, folderID, tokenVersion int64, fingerprint string) (string, time.Time, error) {
+	return SignFolderGrantWithSession(userID, folderID, tokenVersion, fingerprint, "")
+}
+
+// SignFolderGrantWithSession 签发绑定设备会话族（sessionID）的文件夹解锁令牌。
+// 单设备登出后 sessionID 变更，旧解锁令牌在新会话中立即失效。
+func SignFolderGrantWithSession(userID, folderID, tokenVersion int64, fingerprint, sessionID string) (string, time.Time, error) {
 	exp := time.Now().Add(FolderGrantTTL)
 	g := FolderGrant{
 		Version:      folderGrantVer,
 		UserID:       userID,
 		FolderID:     folderID,
 		TokenVersion: tokenVersion,
+		SessionID:    sessionID,
 		Fingerprint:  fingerprint,
 		ExpiresAt:    exp.Unix(),
 	}
