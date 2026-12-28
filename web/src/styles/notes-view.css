@@ -854,8 +854,9 @@ html[data-theme="dark"] .note-pin-divider {
   padding: 4px 0 24px;
 }
 
-/* 2.4.0 阅读态大纲：正文与右侧目录并排；2.6.3 起目录独立滚动，不再 sticky。 */
+/* 2.4.0 阅读态大纲：正文与右侧目录并排；2.6.3 起目录独立滚动，不再 sticky；2.8.1-6 收起态悬浮定位锚点。 */
 .view-body {
+  position: relative;
   display: flex;
   align-items: stretch;
   gap: 24px;
@@ -1188,6 +1189,23 @@ html[data-theme="dark"] .note-pin-divider {
 .note-preview-content :deep(th) {
   background: var(--bg-secondary);
   font-weight: 600;
+}
+
+@keyframes sn-heading-flash {
+  0% { background: color-mix(in srgb, var(--primary-color, #2563eb) 24%, transparent); }
+  100% { background: transparent; }
+}
+
+.view-content :deep(.sn-heading-jump-flash) {
+  border-radius: 4px;
+  animation: sn-heading-flash 1.6s ease-out;
+}
+
+@media (max-width: 768px) {
+  .view-content :deep(table),
+  .note-preview-content :deep(table) {
+    width: 100% !important;
+  }
 }
 
 /* 预览标题行右侧操作区：【编辑/查看】主按钮 +【更多】下拉按钮。

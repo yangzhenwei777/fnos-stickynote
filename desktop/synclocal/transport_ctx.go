@@ -121,6 +121,7 @@ func (cl *Client) doWithContext(ctx context.Context, method, path string, reqBod
 	}
 	req.Header.Set("Content-Type", "application/json")
 	req.Header.Set("Authorization", "Bearer "+cl.AccessToken())
+	applyDesktopMetaHeaders(req, cl.Device)
 	res, err := cl.http.Do(req)
 	if err != nil {
 		// ⭐ v21.203：**ctx 取消不得被当成网络故障上屏**。关机/取消是我们自己
@@ -160,7 +161,7 @@ func (cl *Client) doWithContext(ctx context.Context, method, path string, reqBod
 		if res.StatusCode == 401 && cl.badCredsOn401 {
 			return fmt.Errorf("%w: %s", ErrBadCredentials, strings.TrimSpace(string(body)))
 		}
-		return ErrAuthRevoked
+		return classifyAuth401Error(body)
 	}
 	if res.StatusCode < 200 || res.StatusCode > 299 {
 		return fmt.Errorf("sync http %d: %s", res.StatusCode, strings.TrimSpace(string(body)))

@@ -47,6 +47,8 @@ const ERROR_RULES = [
   // 导入（ImportNote 绑定）：Go 侧中文文案直接面向用户
   [/仅支持 \.md|导入文件为空|导入文件过大/, 400, '', ''],
   [/SHARE_NOT_LINKED/, 400, 'SHARE_NOT_LINKED', '请先在「账号与设备」中连接服务端后再管理我的分享'],
+  [/SESSION_NOT_LINKED/, 400, 'SESSION_NOT_LINKED', '请先在「账号与设备」中连接服务端后再管理登录设备'],
+  [/SESSION_REVOKED/, 401, 'SESSION_REVOKED', '当前设备已下线，请重新登录'],
   [/no rows|笔记不存在|不存在或不在回收站/i, 404, '', '笔记不存在']
 ]
 
@@ -97,6 +99,10 @@ const idOf = (m) => Number(m[1])
 const ROUTES = [
   ['POST', /^\/auth\/login$/, async () => ({ data: await svc().LocalLogin() })],
   ['POST', /^\/auth\/logout$/, async () => ({ data: {} })],
+  ['GET', /^\/auth\/session-check$/, async () => ({ data: await svc().CheckRemoteSession() })],
+  ['GET', /^\/auth\/sessions$/, async () => ({ data: await svc().ListSessions() })],
+  ['DELETE', /^\/auth\/sessions\/([^/]+)$/, async m => ({ data: await svc().RevokeSession(decodeURIComponent(m[1])) })],
+  ['POST', /^\/auth\/sessions\/revoke-others$/, async () => ({ data: await svc().RevokeOtherSessions() })],
   // v21.144 补接线：桌面守卫冷启动会调 `auth.tryRefresh()` → `POST /auth/refresh`。
   // 桌面没有 cookie/refresh 语义（设备会话由 Go 侧 DPAPI 管理），故返回空对象即可让
   // tryRefresh「无害成功」—— 绝不能走到未接线的 501 reject：那会触发 request.js 的
@@ -106,6 +112,8 @@ const ROUTES = [
   ['GET', /^\/auth\/setup-status$/, async () => ({ data: await svc().SetupStatus() })],
   ['GET', /^\/public-config$/, async () => ({ data: await svc().GetPublicConfig() })],
   ['GET', /^\/quota$/, async () => ({ data: await svc().GetQuota() })],
+  ['GET', /^\/user\/preferences\/([a-zA-Z0-9_.-]+)$/, async m => ({ data: await svc().GetUserPreference(m[1]) })],
+  ['PUT', /^\/user\/preferences\/([a-zA-Z0-9_.-]+)$/, async (m, c) => ({ data: await svc().SetUserPreference(m[1], bodyOf(c).value) })],
 
   ['GET', /^\/notes$/, async (m, c) => {
     const p = c.params || {}

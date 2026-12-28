@@ -1496,7 +1496,7 @@ def main():
                                   data={"title": "§44 菜单门禁", "content": "<p>menu</p>"})
             nid = r.json().get("id") if r.ok else None
             t("§44.0 探针笔记创建成功", r.ok and nid is not None, f"status={r.status}")
-            expect_full = ["加密", "置顶", "移动到", "复制到", "历史版本", "删除", "下载", "导出长图", "分享链接"]
+            expect_full = ["加密", "置顶", "移动到", "复制到", "历史版本", "删除", "思维导图", "下载", "导出长图", "分享链接"]
 
             # ① 未加密：完整菜单，全部可用
             open_probe_note()
@@ -1504,8 +1504,8 @@ def main():
             full_hdr = header_state()
             t(f"§44.1 未加密菜单顺序正确（{full and full['labels']}）",
               bool(full) and full["labels"] == expect_full)
-            t("§44.2 未加密菜单 9 项 8 分隔符、无贴死项",
-              bool(full) and full["itemCount"] == 9 and full["dividerCount"] == 8 and full["gapsOk"])
+            t("§44.2 未加密菜单 10 项 9 分隔符、无贴死项",
+              bool(full) and full["itemCount"] == 10 and full["dividerCount"] == 9 and full["gapsOk"])
             t(f"§44.3 菜单最小宽度 ≥156px（实测 {full and full['menuW']}）",
               bool(full) and 155 <= full["menuW"] <= 200)
             t(f"§44.4 菜单项行高正常（实测 {full and full['itemH']}）",
@@ -1539,12 +1539,12 @@ def main():
             submit_pwd("Menu#12345")
             unlocked_hdr = header_state()
             unlocked = read_note_menu()
-            unlocked_expect = ["解密", "置顶", "移动到", "复制到", "历史版本", "删除", "下载", "导出长图", "分享链接"]
+            unlocked_expect = ["解密", "置顶", "移动到", "复制到", "历史版本", "删除", "思维导图", "下载", "导出长图", "分享链接"]
             um = item_map(unlocked)
             t(f"§44.12 解锁后菜单顺序正确（{unlocked and unlocked['labels']}）",
               bool(unlocked) and unlocked["labels"] == unlocked_expect)
-            t("§44.13 解锁后 9 项 8 分隔符、无贴死项",
-              bool(unlocked) and unlocked["itemCount"] == 9 and unlocked["dividerCount"] == 8 and unlocked["gapsOk"])
+            t("§44.13 解锁后 10 项 9 分隔符、无贴死项",
+              bool(unlocked) and unlocked["itemCount"] == 10 and unlocked["dividerCount"] == 9 and unlocked["gapsOk"])
             t(f"§44.14 解锁后右上角为【编辑】+菜单（{unlocked_hdr['buttons']}）",
               unlocked_hdr["hasMore"] and "编辑" in unlocked_hdr["buttons"] and "查看" not in unlocked_hdr["buttons"])
             t("§44.15 解锁后历史版本/分享链接置灰并提示解密后可用",
@@ -3076,6 +3076,22 @@ def main():
               (not sh_ui["hasHeader"]) and (not sh_ui["hasMeta"]) and ("Sticky note" in sh_ui["footer"])
               and sh_ui["imgOk"] and ("/api/share/" in sh_ui["imgSrc"]) and ("/files/" in sh_ui["imgSrc"]), sh_ui)
 
+            # v2.8.1-3 分享页默认 1040px 黄金宽 + 大屏(>=1280px)右下角切换 1280px 加宽模式并持久化
+            anon_p58.set_viewport_size({"width": 1440, "height": 900})
+            wait(150)
+            sh_w_std = anon_p58.evaluate("() => getComputedStyle(document.querySelector('.share-main')).maxWidth")
+            anon_p58.locator('.share-width-toggle').click()
+            wait(250)
+            sh_w_wide = anon_p58.evaluate("() => getComputedStyle(document.querySelector('.share-main')).maxWidth")
+            anon_p58.reload(wait_until="networkidle")
+            anon_p58.wait_for_selector('.share-main.is-wide', timeout=10000)
+            sh_w_reloaded = anon_p58.evaluate("() => getComputedStyle(document.querySelector('.share-main')).maxWidth")
+            anon_p58.locator('.share-width-toggle').click()
+            wait(150)
+            t(f"§58.4b 分享页默认 1040px 黄金宽、大屏一键切 1280px 加宽并持久化（{sh_w_std} -> {sh_w_wide} -> {sh_w_reloaded}）",
+              sh_w_std == "1040px" and sh_w_wide == "1280px" and sh_w_reloaded == "1280px",
+              (sh_w_std, sh_w_wide, sh_w_reloaded))
+
             # 点击分享页图片 → 打开大图预览，校验高清真实像素宽高缩放（无 transform:scale GPU 拉伸模糊），Esc 关闭
             anon_p58.locator('.share-content img').first.click()
             anon_p58.wait_for_selector('.image-viewer .iv-img', timeout=10000)
@@ -3146,6 +3162,245 @@ def main():
             if n58_id:
                 try:
                     page.request.delete(f"{http_base}/api/notes/{n58_id}")
+                except Exception:
+                    pass
+
+        # ---- §59 2.8.1 大纲思维导图预览（4种结构+分支/文字折叠）+ 表格新建默认宽与宽度调节 ----
+        print("\n[§59] 2.8.1 大纲思维导图预览与表格宽度调节")
+        n59_id = None
+        try:
+            html59 = (
+                "<h1>第一章 规划</h1>"
+                "<p>第一章核心正文说明内容。</p>"
+                "<h2>1.1 拆解目标</h2>"
+                "<p>目标正文详情。</p>"
+                "<h1>第二章 落地</h1>"
+                "<p>第二章执行摘要。</p>"
+            )
+            r59 = page.request.post(
+                f"{http_base}/api/notes",
+                data=json.dumps({"title": "E2E-59导图与表宽测试", "content": html59, "tags": ""}),
+                headers={"Content-Type": "application/json"},
+            )
+            n59_id = (r59.json() or {}).get("id")
+            t("§59.1 创建带多级标题的思维导图测试笔记", bool(n59_id), n59_id)
+
+            page.goto(f"{http_base}/?note_id={n59_id}", wait_until="networkidle")
+            page.wait_for_selector('.note-outline-mindmap-btn', timeout=15000)
+            page.locator('.note-outline-mindmap-btn').click()
+            page.wait_for_selector('.sn-mindmap-modal', timeout=10000)
+            mm_types = page.evaluate("""() => Array.from(document.querySelectorAll('.sn-mm-layout-btn')).map(el => el.textContent.trim())""")
+            t("§59.2 大纲栏点击「导图」打开思维导图弹窗并呈现 4 种结构类型",
+              mm_types == ["逻辑结构图", "思维导图", "组织架构图", "目录组织图"], mm_types)
+
+            # 切换结构类型（组织架构图）并验证激活态
+            page.locator('.sn-mm-layout-btn:has-text("组织架构图")').click()
+            wait(150)
+            is_org_active = page.locator('.sn-mm-layout-btn.active:has-text("组织架构图")').count() == 1
+            t("§59.3 切换思维导图类型为「组织架构图」生效", is_org_active)
+
+            # 全屏按钮切换与还原
+            page.locator('.sn-mm-fullscreen-btn').click()
+            wait(150)
+            is_fs_on = page.locator('.sn-mindmap-modal.is-fullscreen').count() == 1
+            page.locator('.sn-mm-fullscreen-btn').click()
+            wait(150)
+            is_fs_off = page.locator('.sn-mindmap-modal.is-fullscreen').count() == 0
+            t("§59.3b 思维导图全屏按钮支持进入与退出窗口全屏", is_fs_on and is_fs_off, (is_fs_on, is_fs_off))
+
+            # 点击节点展开正文文字，再点击收起
+            node_ch1 = page.locator('.sn-mm-node', has_text='第一章 规划').first
+            node_ch1.click()
+            wait(150)
+            has_body_open = "第一章核心正文说明内容" in (node_ch1.text_content() or "")
+            node_ch1.click()
+            wait(150)
+            has_body_closed = "第一章核心正文说明内容" not in (node_ch1.text_content() or "")
+            t("§59.4 思维导图节点支持点击展开正文文字与再次点击折叠收起",
+              has_body_open and has_body_closed, (has_body_open, has_body_closed))
+
+            # 点击分支折叠圆点出现 +1 徽标，右键节点弹出轻量菜单并点击「跳转到文档位置」
+            page.locator('.sn-mm-fold-btn').nth(1).click()
+            wait(150)
+            has_fold_badge = page.locator('.sn-mm-fold-btn.is-collapsed').count() >= 1
+            node_ch1.click(button="right")
+            page.wait_for_selector('.sn-mm-ctx-menu', timeout=5000)
+            page.locator('.sn-mm-ctx-item:has-text("跳转到文档位置")').click()
+            wait(200)
+            t("§59.5 思维导图支持分支折叠圆点与节点右键菜单跳转到文档位置",
+              has_fold_badge and page.locator('.sn-mindmap-modal').count() == 0, has_fold_badge)
+
+            # 进入编辑态插入 2 列表格，验证默认宽度 35% 及右键快捷切换 75%
+            page.locator('.view-header button:has-text("编辑")').first.click()
+            page.wait_for_selector('.ProseMirror', timeout=10000)
+            page.locator('.ProseMirror').click()
+            page.locator('.tb-table-picker-wrap .tb-btn').click()
+            page.wait_for_selector('.sn-table-grid-picker', timeout=5000)
+            page.locator('.sn-tgp-cell[aria-label="2 行 2 列"]').click()
+            wait(250)
+            tbl_w_init = page.evaluate("""() => document.querySelector('.ProseMirror table')?.style?.width || ''""")
+            t("§59.6 新建 2 列表格自动应用默认宽度 35%", tbl_w_init == "35%", tbl_w_init)
+
+            # 右键表内单元格，点击「75%」快捷宽度档位
+            page.locator('.ProseMirror table td, .ProseMirror table th').first.click(button="right")
+            page.wait_for_selector('.sn-table-ctx-menu .sn-table-width-pill', timeout=5000)
+            page.locator('.sn-table-ctx-menu .sn-table-width-pill:has-text("75%")').click()
+            wait(200)
+            tbl_w_after = page.evaluate("""() => document.querySelector('.ProseMirror table')?.style?.width || ''""")
+            has_handle = page.locator('.ProseMirror .sn-table-width-handle').count() >= 1
+            t("§59.7 表格右键快捷档位切换 75% 生效且右边缘拖拽把手存在",
+              tbl_w_after == "75%" and has_handle, (tbl_w_after, has_handle))
+
+            # 复用工具栏「背景颜色」控件填充表格单元格背景色（同时填 th 表头和 td 数据格）
+            page.locator('.ProseMirror table th').first.click()
+            wait(120)
+            page.locator('button[title="背景颜色"]').click()
+            page.locator('.preset-swatch').locator('visible=true').first.wait_for(state="visible", timeout=5000)
+            page.locator('.preset-swatch').locator('visible=true').first.click()
+            wait(200)
+            page.locator('.ProseMirror table td').first.click()
+            wait(120)
+            page.locator('button[title="背景颜色"]').click()
+            page.locator('.preset-swatch').locator('visible=true').nth(2).wait_for(state="visible", timeout=5000)
+            page.locator('.preset-swatch').locator('visible=true').nth(2).click()
+            wait(200)
+            cell_bg = page.evaluate("""() => {
+              const th = document.querySelector('.ProseMirror table th');
+              const td = document.querySelector('.ProseMirror table td');
+              return { th: th ? (th.style.backgroundColor || '') : '', td: td ? (td.style.backgroundColor || '') : '' };
+            }""")
+            t("§59.8 工具栏背景颜色控件直接填充表格表头与数据单元格背景色",
+              bool(cell_bg["th"]) and bool(cell_bg["td"]), cell_bg)
+
+            # v2.8.1-2 关键持久化回归：保存 → 切到另一篇笔记 → 切回原笔记 → 刷新页面(F5) → 校验阅读态与再编辑态均不丢失表宽与背景色
+            r59_other = page.request.post(
+                f"{http_base}/api/notes",
+                data=json.dumps({"title": "E2E-59切换对照笔记", "content": "<p>对照笔记</p>", "tags": ""}),
+                headers={"Content-Type": "application/json"},
+            )
+            n59_other_id = (r59_other.json() or {}).get("id")
+            try:
+                page.keyboard.press("Control+s")
+                wait(1200)
+                # 切换到对照笔记，再切回原笔记并硬刷新 F5 从服务端重拉
+                page.goto(f"{http_base}/?note_id={n59_other_id}", wait_until="networkidle")
+                wait(300)
+                page.goto(f"{http_base}/?note_id={n59_id}", wait_until="networkidle")
+                page.wait_for_selector('.view-content table', timeout=10000)
+                page.reload(wait_until="networkidle")
+                page.wait_for_selector('.view-content table', timeout=10000)
+                view_persisted = page.evaluate("""() => {
+                  const tbl = document.querySelector('.view-content table');
+                  const th = document.querySelector('.view-content table th');
+                  const td = document.querySelector('.view-content table td');
+                  return {
+                    w: tbl ? (tbl.style.width || '') : '',
+                    thBg: th ? (th.style.backgroundColor || '') : '',
+                    tdBg: td ? (td.style.backgroundColor || '') : '',
+                  };
+                }""")
+                t("§59.8b 保存并切换笔记+刷新后，阅读态完整保留表格 75% 宽度与 th/td 背景色",
+                  view_persisted["w"] == "75%" and bool(view_persisted["thBg"]) and bool(view_persisted["tdBg"]),
+                  view_persisted)
+
+                # 再次进入编辑态验证回显不丢失
+                page.locator('.view-header button:has-text("编辑")').first.click()
+                page.wait_for_selector('.ProseMirror table', timeout=10000)
+                edit_persisted = page.evaluate("""() => {
+                  const tbl = document.querySelector('.ProseMirror table');
+                  const th = document.querySelector('.ProseMirror table th');
+                  const td = document.querySelector('.ProseMirror table td');
+                  return {
+                    w: tbl ? (tbl.style.width || '') : '',
+                    thBg: th ? (th.style.backgroundColor || '') : '',
+                    tdBg: td ? (td.style.backgroundColor || '') : '',
+                  };
+                }""")
+                t("§59.8c 再次进入编辑态，表格 75% 宽度与 th/td 背景色完整回显不丢失",
+                  edit_persisted["w"] == "75%" and bool(edit_persisted["thBg"]) and bool(edit_persisted["tdBg"]),
+                  edit_persisted)
+            finally:
+                if n59_other_id:
+                    try:
+                        page.request.delete(f"{http_base}/api/notes/{n59_other_id}")
+                    except Exception:
+                        pass
+
+            # 窗口锁定：左下角用户菜单 → 锁定窗口 → 设置独立密码锁定 → F5 刷新仍保持锁定 → 输入密码解锁
+            sb59 = page.query_selector(".sb-user-item")
+            if sb59:
+                sb59.click()
+                page.wait_for_selector('.sn-user-ctx-menu', timeout=5000)
+                page.locator('.sn-user-ctx-menu .sn-ctx-item:has-text("锁定窗口")').click()
+                page.wait_for_selector('.el-dialog:has-text("设置窗口锁定密码")', timeout=5000)
+                dlg_inputs = page.locator('.el-dialog:has-text("设置窗口锁定密码") input[type="password"]')
+                dlg_inputs.nth(0).fill("2468")
+                dlg_inputs.nth(1).fill("2468")
+                page.locator('.el-dialog button:has-text("设置并立即锁定")').click()
+                page.wait_for_selector('.sn-window-lock-screen', timeout=5000)
+                # 刷新页面（F5）验证防绕过
+                page.reload(wait_until="networkidle")
+                page.wait_for_selector('.sn-window-lock-screen', timeout=10000)
+                still_locked = page.locator('.sn-window-lock-screen').count() == 1
+                # 输错密码拦截 + 输对密码解锁
+                lock_inp = page.locator('.sn-window-lock-screen input[type="password"]')
+                lock_inp.fill("0000")
+                page.locator('.sn-window-lock-submit').click()
+                wait(300)
+                wrong_err = page.locator('.sn-window-lock-error').count() == 1
+                lock_inp.fill("2468")
+                page.locator('.sn-window-lock-submit').click()
+                wait(400)
+                unlocked_ok = page.locator('.sn-window-lock-screen').count() == 0
+                page.evaluate("() => { localStorage.removeItem('sn_window_lock_hash'); localStorage.removeItem('sn_window_lock_active'); }")
+                t("§59.9 窗口锁定设置独立密码、F5刷新防绕过与解锁闭环通过",
+                  still_locked and wrong_err and unlocked_ok, (still_locked, wrong_err, unlocked_ok))
+            else:
+                t("§59.9 窗口锁定菜单入口定位", False, "sidebar user trigger not found")
+
+            # v2.8.1-4 移动端笔记列表右下角悬浮「+」按钮 + 右上角 ⋯ 菜单 + 搜索框随页面自然滚走
+            mob59_ctx = browser.new_context(viewport={"width": 390, "height": 844})
+            mob59_p = mob59_ctx.new_page()
+            try:
+                mob59_p.goto(f"{http_base}/login", wait_until="networkidle")
+                mob59_p.wait_for_selector('input[placeholder="请输入用户名"]', timeout=10000)
+                mob59_p.fill('input[placeholder="请输入用户名"]', "admin")
+                mob59_p.fill('input[placeholder="请输入密码"]', "Admin@123456")
+                mob59_p.click('button:has-text("登录")')
+                mob59_p.wait_for_url(f"{http_base}/**", timeout=15000)
+                wait(600)
+                mob59_p.goto(f"{http_base}/notes-list", wait_until="networkidle")
+                mob59_p.wait_for_selector('.notes-list-container .nl-mobile-fab', timeout=15000)
+                mob_ui = mob59_p.evaluate("""() => {
+                  const fab = document.querySelector('.nl-mobile-fab');
+                  const hdrRight = document.querySelector('.notes-list-header .header-right');
+                  const tb = document.querySelector('.notes-list-toolbar');
+                  const fg = document.querySelector('.notes-list-toolbar .filter-group');
+                  return {
+                    fabPos: fab ? getComputedStyle(fab).position : '',
+                    fabVisible: !!(fab && fab.getBoundingClientRect().width >= 48),
+                    hdrRightDisp: hdrRight ? getComputedStyle(hdrRight).display : '',
+                    tbPos: tb ? getComputedStyle(tb).position : '',
+                    fgDisp: fg ? getComputedStyle(fg).display : '',
+                  };
+                }""")
+                mob59_p.locator('.nl-more-trigger').click()
+                mob59_p.wait_for_selector('.nl-more-popover', timeout=5000)
+                more_labels = mob59_p.evaluate("""() => Array.from(document.querySelectorAll('.nl-more-item')).map(el => el.textContent.trim())""")
+                t(f"§59.10 移动端列表悬浮+按钮、顶部收拢至⋯菜单且搜索框自然滚动（{mob_ui}, {more_labels}）",
+                  mob_ui["fabPos"] == "fixed" and mob_ui["fabVisible"]
+                  and mob_ui["hdrRightDisp"] == "none"
+                  and mob_ui["tbPos"] == "static"
+                  and mob_ui["fgDisp"] == "none"
+                  and more_labels == ["导入笔记", "批量管理", "导出全部"], (mob_ui, more_labels))
+            finally:
+                mob59_ctx.close()
+        except Exception as ex:
+            t(f"§59 2.8.1 思维导图与表格宽度 E2E 异常: {ex}", False)
+        finally:
+            if n59_id:
+                try:
+                    page.request.delete(f"{http_base}/api/notes/{n59_id}")
                 except Exception:
                     pass
 

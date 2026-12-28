@@ -26,6 +26,9 @@ import (
 var (
 	ErrEpochChanged = errors.New("SERVER_EPOCH_CHANGED")
 	ErrAuthRevoked  = errors.New("AUTH_REVOKED")
+	// ErrSessionRevoked 服务端明确返回 code=SESSION_REVOKED（当前设备已被下线/吊销）。
+	// 通过 Unwrap 兼容 errors.Is(err, ErrAuthRevoked)，同时允许上层区分“被精准踢下线”并立即清除本机封存票。
+	ErrSessionRevoked error = sessionRevokedError{}
 	// ErrPayloadGone §32 P1-b：blob 载荷在服务端不可得（引用失效/文件缺失）。
 	// 客户端按"重试 + 逃逸计数"处置：短暂故障退避重试收敛；连续多轮仍缺失则
 	// 跳过该 change 并 WARN 留痕（实体随后续 Bootstrap/RESYNC 全量自愈）。
@@ -41,6 +44,11 @@ var (
 	ErrTOTPRequired = errors.New("TOTP_REQUIRED")
 	ErrResyncNeeded = errors.New("RESYNC_REQUIRED")
 )
+
+type sessionRevokedError struct{}
+
+func (sessionRevokedError) Error() string { return "SESSION_REVOKED" }
+func (sessionRevokedError) Unwrap() error { return ErrAuthRevoked }
 
 type Worker struct {
 	db     *sql.DB

@@ -256,6 +256,7 @@ func (l *LocalService) AuthStatus() (map[string]any, error) {
 	st["online"] = online
 	st["accounting"] = workerPtr() != nil
 	st["session_restored"] = l.sessionRestored
+	st["session_kicked"] = l.sessionKicked
 	st["pin_enrolled"] = localauth.PINEnrolled(database.DB)
 	st["revalidate_due"] = shouldRevalidate(revalAtOf(), time.Now())
 	st["device_name"] = currentDeviceName()

@@ -4,6 +4,7 @@ import {
   getTableCellContext,
   moveTableRow,
   moveTableColumn,
+  setTableWidth,
   focusTableDomCell,
   isDomCellInCellSelection,
   resolveHoveredCellGrid
@@ -74,7 +75,7 @@ export function useTableInteractions(editor, editorScrollRef) {
     if (tableCtx.value.visible) return
     const target = e.target
     if (!(target instanceof Element)) return
-    if (target.closest('.table-plus-btn')) return
+    if (target.closest('.table-plus-btn') || target.closest('.sn-table-width-handle')) return
     if (e.buttons === 1 && target.closest('.resize-cursor')) {
       hideTablePlus()
       return
@@ -200,7 +201,11 @@ export function useTableInteractions(editor, editorScrollRef) {
       case 'moveColRight': moveTableColumn(ed, 1); break
       case 'deleteRow': ed.chain().focus().deleteRow().run(); break
       case 'deleteCol': ed.chain().focus().deleteColumn().run(); break
-      default: break
+      default:
+        if (typeof cmd === 'string' && cmd.startsWith('width:')) {
+          setTableWidth(ed, Number(cmd.slice(6)))
+        }
+        break
     }
   }
 

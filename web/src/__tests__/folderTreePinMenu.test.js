@@ -141,7 +141,7 @@ describe('2.7.1 三级文件夹 store 与菜单交互', () => {
       global: { stubs: { Teleport: true, ElIcon: true } }
     })
     const labels = wUser.findAll('.sn-ctx-item').map(b => b.text().trim())
-    expect(labels).toEqual(['个人中心', '用户管理', '系统配置', '系统备份', '操作日志', '关于', '退出登录'])
+    expect(labels).toEqual(['个人中心', '用户管理', '系统配置', '系统备份', '操作日志', '锁定窗口', '关于', '退出登录'])
     expect(wUser.findAll('.sn-ctx-divider')).toHaveLength(1)
 
     // 打开另一菜单时，前一个已打开菜单必须收到 close 互斥关闭

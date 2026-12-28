@@ -133,6 +133,7 @@ func BumpTokenVersion(id int64) error {
 		"UPDATE users SET token_version = token_version + 1, refresh_jti = '' WHERE id = ?", id); err != nil {
 		return err
 	}
+	_ = RevokeAllUserSessions(id, "token_version_bumped")
 	return RevokeAllUserRefreshSessions(id)
 }
 

@@ -75,10 +75,11 @@ describe('NotePasswordDialog', () => {
     expect(w.emitted('submit')).toBeTruthy()
   })
 
-  it('点【取消】置 modelValue=false（关闭弹框）', () => {
+  it('点【取消】置 modelValue=false（关闭弹框）并派发 cancel 事件', () => {
     const w = mountDialog({ mode: 'view' })
     w.findAll('.eb')[0].trigger('click')
     expect(w.emitted('update:modelValue')).toBeTruthy()
     expect(w.emitted('update:modelValue')[0]).toEqual([false])
+    expect(w.emitted('cancel')).toBeTruthy()
   })
 })

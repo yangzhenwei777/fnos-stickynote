@@ -29,6 +29,9 @@ vi.mock('@/stores/auth', () => ({
 vi.mock('@/components/FolderPasswordDialog.vue', () => ({
   default: { template: '<div />' }
 }))
+vi.mock('@/components/WindowLockOverlay.vue', () => ({
+  default: { template: '<div />' }
+}))
 vi.mock('@/api/local/transport', () => ({ IS_DESKTOP: true }))
 vi.mock('@/api/local/desktopStatus', () => ({
   useDesktopStatus: () => ({

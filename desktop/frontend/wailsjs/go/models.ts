@@ -280,6 +280,7 @@ export namespace model {
 	    is_pinned: boolean;
 	    // Go type: time
 	    pinned_at?: any;
+	    sync_id?: string;
 	
 	    static createFrom(source: any = {}) {
 	        return new Note(source);
@@ -301,6 +302,7 @@ export namespace model {
 	        this.folder_id = source["folder_id"];
 	        this.is_pinned = source["is_pinned"];
 	        this.pinned_at = this.convertValues(source["pinned_at"], null);
+	        this.sync_id = source["sync_id"];
 	    }
 	
 		convertValues(a: any, classs: any, asMap: boolean = false): any {

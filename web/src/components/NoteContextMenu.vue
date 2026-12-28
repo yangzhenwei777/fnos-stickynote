@@ -40,6 +40,41 @@
                   <path d="M12 17v5" />
                   <path d="M9 10.76a2 2 0 0 1-1.11 1.79l-1.78.9A2 2 0 0 0 5 15.24V16h14v-.76a2 2 0 0 0-1.11-1.79l-1.78-.9A2 2 0 0 1 15 10.76V7a1 1 0 0 1 1-1 2 2 0 0 0 0-4H8a2 2 0 0 0 0 4 1 1 0 0 1 1 1z" />
                 </svg>
+                <svg
+                  v-else-if="item.mindmapIcon"
+                  viewBox="0 0 24 24"
+                  width="16"
+                  height="16"
+                  fill="none"
+                  stroke="currentColor"
+                  stroke-width="2"
+                  stroke-linecap="round"
+                  stroke-linejoin="round"
+                >
+                  <rect
+                    x="2"
+                    y="9"
+                    width="6"
+                    height="6"
+                    rx="1.5"
+                  />
+                  <rect
+                    x="16"
+                    y="3"
+                    width="6"
+                    height="5"
+                    rx="1.5"
+                  />
+                  <rect
+                    x="16"
+                    y="16"
+                    width="6"
+                    height="5"
+                    rx="1.5"
+                  />
+                  <path d="M8 12h4v-6.5h4" />
+                  <path d="M12 12v6.5h4" />
+                </svg>
                 <el-icon v-else><component :is="item.icon" /></el-icon>
               </span>
               <span>{{ item.label }}</span>
@@ -94,6 +129,41 @@
               >
                 <path d="M12 17v5" />
                 <path d="M9 10.76a2 2 0 0 1-1.11 1.79l-1.78.9A2 2 0 0 0 5 15.24V16h14v-.76a2 2 0 0 0-1.11-1.79l-1.78-.9A2 2 0 0 1 15 10.76V7a1 1 0 0 1 1-1 2 2 0 0 0 0-4H8a2 2 0 0 0 0 4 1 1 0 0 1 1 1z" />
+              </svg>
+              <svg
+                v-else-if="item.mindmapIcon"
+                viewBox="0 0 24 24"
+                width="14"
+                height="14"
+                fill="none"
+                stroke="currentColor"
+                stroke-width="2"
+                stroke-linecap="round"
+                stroke-linejoin="round"
+              >
+                <rect
+                  x="2"
+                  y="9"
+                  width="6"
+                  height="6"
+                  rx="1.5"
+                />
+                <rect
+                  x="16"
+                  y="3"
+                  width="6"
+                  height="5"
+                  rx="1.5"
+                />
+                <rect
+                  x="16"
+                  y="16"
+                  width="6"
+                  height="5"
+                  rx="1.5"
+                />
+                <path d="M8 12h4v-6.5h4" />
+                <path d="M12 12v6.5h4" />
               </svg>
               <el-icon v-else><component :is="item.icon" /></el-icon>
             </span>
@@ -168,6 +238,7 @@ const menuItems = computed(() => {
   }
   items.push(
     { cmd: 'delete', label: '删除', icon: Delete, danger: true, divided: true },
+    { cmd: 'mindmap', label: '思维导图', mindmapIcon: true, divided: true },
     { cmd: 'download', label: '下载', icon: Download, divided: true },
     { cmd: 'export-image', label: '导出长图', icon: Picture, divided: true },
     {

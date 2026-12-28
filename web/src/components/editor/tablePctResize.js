@@ -1,7 +1,7 @@
 import { Extension } from '@tiptap/core'
 import { Plugin, PluginKey } from '@tiptap/pm/state'
 import { columnResizingPluginKey, TableMap } from '@tiptap/pm/tables'
-import { colWidthsFromTableNode } from './tablePctView'
+import { colWidthsFromTableNode, normalizeTableWidth } from './tablePctView'
 import { percentsFromPx, normalizeTo100 } from '@/utils/tableColPct'
 
 // tablePctResize.js — 百分比渲染下的列宽拖拽桥接（v2.2.2 R5）。
@@ -212,7 +212,7 @@ function findTableDom (view, $cell) {
  * @param {number[]} widths 已重平衡的逐列宽（合计 = total）
  * @param {number} total
  */
-export function applyLiveColumnPreview (tableDom, widths, total) {
+export function applyLiveColumnPreview (tableDom, widths, total, tableWidthPct = null) {
   if (!tableDom || !Array.isArray(widths) || !(total > 0)) return false
   const cols = tableDom.querySelectorAll('colgroup > col')
   if (!cols.length || cols.length !== widths.length) return false
@@ -221,7 +221,8 @@ export function applyLiveColumnPreview (tableDom, widths, total) {
     cols[i].style.width = `${pct[i]}%`
     cols[i].style.minWidth = ''
   }
-  tableDom.style.width = '100%'
+  const normalizedWidth = normalizeTableWidth(tableWidthPct)
+  tableDom.style.width = normalizedWidth ? `${normalizedWidth}%` : '100%'
   tableDom.style.maxWidth = '100%'
   tableDom.style.minWidth = ''
   tableDom.style.tableLayout = 'fixed'
@@ -421,7 +422,7 @@ export const TablePctResize = Extension.create({
                   Math.round(st.dragging.startWidth + (moveEvent.clientX - st.dragging.startX))
                 )
                 const live = rebalanceColumnWidths(raw, total, new Set([col]), minColumnWidth(total))
-                if (live) applyLiveColumnPreview(tableDom, live, total)
+                if (live) applyLiveColumnPreview(tableDom, live, total, normalizeTableWidth(tableNode.attrs?.tableWidth))
               }
               win.addEventListener('mousemove', onLiveMove, false)
               win.addEventListener('mouseup', stopLive, false)

@@ -276,6 +276,7 @@
           ref="bgBtnRef"
           class="color-btn"
           title="背景颜色"
+          @mousedown.prevent
           @click="toggleBgPopover"
         >
           <span
@@ -578,8 +579,22 @@
       </el-dropdown>
     </template>
 
-    <!-- v2.7.4 查找和替换按钮 + v2.7.5-2 快捷键说明按钮（置于编辑栏最后） -->
+    <!-- v2.8.1-6 大纲按钮 + v2.7.4 查找和替换按钮 + v2.7.5-2 快捷键说明按钮（置于编辑栏最后） -->
     <span class="tb-sep" />
+    <button
+      v-if="showOutlineBtn"
+      class="tb-btn tb-outline-btn"
+      :class="{ active: outlineOpen }"
+      title="笔记大纲"
+      aria-label="笔记大纲"
+      @mousedown.prevent
+      @click="emit('toggle-outline')"
+    >
+      <span
+        class="tb-ic"
+        v-html="IC.outline"
+      />
+    </button>
     <button
       class="tb-btn tb-search-btn"
       :class="{ active: searchOpen }"
@@ -656,10 +671,18 @@ const props = defineProps({
   shortcutsOpen: {
     type: Boolean,
     default: false
+  },
+  showOutlineBtn: {
+    type: Boolean,
+    default: false
+  },
+  outlineOpen: {
+    type: Boolean,
+    default: false
   }
 })
 
-const emit = defineEmits(['toggle-search', 'open-shortcuts'])
+const emit = defineEmits(['toggle-search', 'open-shortcuts', 'toggle-outline'])
 
 const {
   painterActive, togglePainter, clearFormat, insertLink,

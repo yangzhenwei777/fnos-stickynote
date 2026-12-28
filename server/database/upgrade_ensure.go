@@ -274,6 +274,10 @@ func columnExists(table, column string) (bool, error) {
 		"note_shares": true,
 		// 2.7.3 用户标签目录与排序表（与 ensureUserTagsTable DDL 同步登记）
 		"user_tags": true,
+		// 2.8.1 用户偏好配置表
+		"user_preferences": true,
+		// 2.8.1-10 设备会话管理表（与 ensureSchema DDL 同步登记）
+		"user_sessions": true,
 	}
 	if !allowedTables[table] {
 		return false, fmt.Errorf("invalid table for PRAGMA: %q", table)

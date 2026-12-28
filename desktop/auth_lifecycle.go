@@ -248,6 +248,19 @@ func ensureAccessCtx(ctx context.Context, attachDir string) (bool, error) {
 		}
 	}
 	if rerr != nil {
+		if errors.Is(rerr, synclocal.ErrSessionRevoked) {
+			// v2.8.1-10：服务端已明确下线本设备（code=SESSION_REVOKED）。
+			// 立即清理内存票与本机封存件，切换为离线未登录状态，绝不同步任何信息（本机数据保留）。
+			if lsInstance != nil {
+				lsInstance.handleSessionKicked("refresh-session-revoked")
+			} else {
+				if workerPtr() != nil {
+					workerPtr().ClearToken()
+				}
+				_ = localauth.DropRefreshSealed(database.DB)
+			}
+			return false, rerr
+		}
 		if errors.Is(rerr, synclocal.ErrAuthRevoked) {
 			// ⭐ v21.213：服务端权威拒绝。
 			//
@@ -395,10 +408,37 @@ func (l *LocalService) demoteToRelogin(reason string) {
 	log.Printf("[auth] session demoted to re-exchange (token cleared, worker kept, sealed kept): %s", reason)
 }
 
-// Logout 用户主动登出：卸工 + 清 refresh 封存件（用户意图=作废本机会话），
-// device_secret/PIN 封套保留（重登沿用设备身份）。
+// handleSessionKicked 服务端明确下线本设备（code=SESSION_REVOKED）：
+// 立即清除内存票与本机封存 refresh（防止继续换票或同步任何数据），切换为离线未登录态，
+// 本机已有笔记数据完整保留，UI 根据 AuthStatus.session_kicked 明确提示用户。
+func (l *LocalService) handleSessionKicked(reason string) {
+	l.clearFolderUnlocks()
+	if workerPtr() != nil {
+		workerPtr().ClearToken()
+	}
+	l.sessionRestored = false
+	l.sessionKicked = true
+	if err := localauth.DropRefreshSealed(database.DB); err != nil {
+		log.Printf("[auth] handleSessionKicked drop sealed: %v", err)
+	}
+	log.Printf("[auth] session kicked by server (token & sealed cleared, switched to offline): %s", reason)
+}
+
+// Logout 用户主动登出：先尽力通知服务端吊销本机当前设备会话（不阻塞离线退出），
+// 再卸工 + 清 refresh 封存件（用户意图=作废本机会话），device_secret/PIN 封套保留。
 func (l *LocalService) Logout() error {
+	// v2.8.1-10：尽力通知服务端吊销本设备会话（3s 短超时，不影响其他设备，离线时不阻塞退出）
+	if w := workerPtr(); w != nil && w.AccessToken() != "" {
+		if p, err := localauth.Load(database.DB); err == nil && p.ServerURL != "" {
+			ctx, cancel := context.WithTimeout(context.Background(), 3*time.Second)
+			if rerr := synclocal.LogoutRemote(ctx, p.ServerURL, w.AccessToken(), p.DeviceID); rerr != nil {
+				log.Printf("[auth] remote logout best-effort failed (ignored): %v", rerr)
+			}
+			cancel()
+		}
+	}
 	l.clearFolderUnlocks() // v2.3.0：退出账户即恢复文件夹锁定
+	l.sessionKicked = false
 	l.demoteToRelogin("user-logout")
 	if err := localauth.DropRefreshSealed(database.DB); err != nil {
 		log.Printf("[auth] logout drop sealed: %v", err)

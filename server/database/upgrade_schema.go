@@ -68,6 +68,29 @@ func ensureSchema() error {
 		return fmt.Errorf("failed to create refresh_sessions family index: %w", err)
 	}
 
+	// user_sessions（v2.8.1-10 设备管理）：按登录会话族（family_id）追踪已登录设备，
+	// 支持在线/离线状态展示、单设备登出与精准踢下线（Access + Refresh 同步实时失效）。
+	if _, err := DB.Exec(`CREATE TABLE IF NOT EXISTS user_sessions (
+		family_id      TEXT    PRIMARY KEY,
+		user_id        INTEGER NOT NULL,
+		device_id      TEXT    NOT NULL DEFAULT '',
+		device_name    TEXT    NOT NULL DEFAULT '',
+		client_type    TEXT    NOT NULL DEFAULT 'web',
+		platform       TEXT    NOT NULL DEFAULT '',
+		user_agent     TEXT    NOT NULL DEFAULT '',
+		ip_address     TEXT    NOT NULL DEFAULT '',
+		created_at     INTEGER NOT NULL,
+		last_active_at INTEGER NOT NULL,
+		expires_at     INTEGER NOT NULL,
+		revoked_at     INTEGER DEFAULT NULL,
+		revoked_reason TEXT    NOT NULL DEFAULT ''
+	)`); err != nil {
+		return fmt.Errorf("failed to create user_sessions: %w", err)
+	}
+	if _, err := DB.Exec("CREATE INDEX IF NOT EXISTS idx_user_sessions_user ON user_sessions(user_id, revoked_at, expires_at)"); err != nil {
+		return fmt.Errorf("failed to create user_sessions user index: %w", err)
+	}
+
 	// configs.cors_origins（v18）：CORS 跨域白名单配置键，默认空（仅同源）。
 	// 老库升级时幂等补入，管理后台通用配置页即可调整。
 	// v18.7 同路补入：存储配额 / 内容上限 / 图片外链开关。
@@ -603,6 +626,10 @@ func ensureSchema() error {
 	if err := ensureUserTagsTable(); err != nil {
 		return fmt.Errorf("failed to ensure user_tags: %w", err)
 	}
+	// v2.8.1-8 用户跨端偏好设置表（如思维导图节点宽度，不修改笔记正文与 updated_at）。
+	if err := ensureUserPreferencesTable(); err != nil {
+		return fmt.Errorf("failed to ensure user_preferences: %w", err)
+	}
 
 	// 配置文案治理：旧键改名/死键删除、历史配置补入、存量描述刷新。
 	// 放在函数末尾，确保本函数内后续补入的迁移旗标也能被刷新到标准文案。
@@ -627,4 +654,16 @@ func ensureSchema() error {
 		}
 	}
 	return nil
+}
+
+// ensureUserPreferencesTable v2.8.1-8 幂等建表：存储用户级跨端轻量偏好（JSON 字符串）。
+func ensureUserPreferencesTable() error {
+	_, err := DB.Exec(`CREATE TABLE IF NOT EXISTS user_preferences (
+		user_id INTEGER NOT NULL,
+		pref_key TEXT NOT NULL,
+		pref_value TEXT NOT NULL DEFAULT '',
+		updated_at DATETIME NOT NULL DEFAULT CURRENT_TIMESTAMP,
+		PRIMARY KEY (user_id, pref_key)
+	)`)
+	return err
 }

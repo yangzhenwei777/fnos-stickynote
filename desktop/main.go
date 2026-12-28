@@ -127,6 +127,7 @@ type LocalService struct {
 	userID          int64  // P0-A 单用户开发档；P3 LocalAuth（DPAPI 设备会话）后注入
 	deviceID        string // 批次 4 刀 2：client_profile 设备号（登录/恢复两路共写）
 	sessionRestored bool   // 冷启动设备会话恢复成功（AuthStatus 可见性）
+	sessionKicked   bool   // v2.8.1-10：服务端已明确下线本设备（SESSION_REVOKED）
 	unlockedSecret  []byte // 刀 3：PIN 解锁得到的 device_secret（仅内存）
 }
 

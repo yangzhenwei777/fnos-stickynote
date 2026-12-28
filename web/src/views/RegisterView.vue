@@ -6,9 +6,11 @@
         <div class="register-left">
           <div class="brand-section">
             <div class="brand-icon">
-              <el-icon :size="56">
-                <EditPen />
-              </el-icon>
+              <img
+                class="brand-logo-img"
+                :src="appIconUrl"
+                alt="Sticky note"
+              >
             </div>
             <h1 class="brand-title">
               {{ isSetup ? '设置管理员' : '创建账号' }}
@@ -166,7 +168,8 @@
 import { ref, reactive, computed, nextTick, onMounted } from 'vue'
 import { useRoute, useRouter } from 'vue-router'
 import { message } from '@/utils/message'
-import { EditPen, User, Lock, QuestionFilled, Key, ArrowRight, Star, CircleCheck } from '@element-plus/icons-vue'
+import { User, Lock, QuestionFilled, Key, ArrowRight, Star, CircleCheck } from '@element-plus/icons-vue'
+import { withBase } from '@/utils/appBase'
 import { useAuthStore } from '@/stores/auth'
 import PasswordStrengthBar from '@/components/PasswordStrengthBar.vue'
 import { useConfigStore } from '@/stores/config'
@@ -174,7 +177,8 @@ import { useConfigStore } from '@/stores/config'
 const route = useRoute()
 const router = useRouter()
 const auth = useAuthStore()
-const config = useConfigStore() // F-6：注册页欢迎语读取全局 siteTitle，随高级设置即时更新
+const config = useConfigStore()
+const appIconUrl = withBase('/icon-192.png') // F-6：注册页欢迎语读取全局 siteTitle，随高级设置即时更新
 const loading = ref(false)
 
 onMounted(() => {
@@ -328,6 +332,15 @@ async function handleRegister() {
   justify-content: center;
   color: white;
   margin-bottom: 24px;
+  overflow: hidden;
+  box-shadow: 0 8px 24px rgba(15, 23, 42, 0.2);
+}
+
+.brand-logo-img {
+  width: 100%;
+  height: 100%;
+  object-fit: cover;
+  display: block;
 }
 
 .brand-title {

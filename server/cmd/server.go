@@ -290,6 +290,11 @@ func StartServer(port int, dataDir, webDir, uploadDir, shareDirs, socketPath str
 						logger.Info("CleanupExpiredRefreshSessions: removed %d expired sessions", n)
 					}
 				}
+				if n, err := model.CleanupExpiredUserSessions(); err != nil {
+					logger.Error("CleanupExpiredUserSessions: %v", err)
+				} else if n > 0 {
+					logger.Info("CleanupExpiredUserSessions: removed %d expired user sessions", n)
+				}
 			})
 		}
 		runPeriodic(true)

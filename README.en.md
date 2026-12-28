@@ -31,22 +31,22 @@ English · [简体中文](README.md)
 - **Simple to deploy**: install the fpk from the fnOS App Center (`amd64` / `arm64`), run Docker, or launch a single binary — no Redis, message queue or external database required.
 - **Built for 24/7 NAS use**: Go + pure-Go SQLite (`CGO_ENABLED=0`) with a minimal idle footprint.
 
-> Latest published release: **2.8.0** (current baseline 2.7.6 established 2026-12-23; previous baseline 2.7.4 read-only). See [Releases](https://github.com/yangzhenwei777/fnos-stickynote/releases) for builds verified on fnOS hardware, the slim portable Windows client and full regression suites.
+> Latest published release: **2.8.1** (current baseline 2.8.0 established 2026-12-24; previous baseline 2.7.6 read-only). See [Releases](https://github.com/yangzhenwei777/fnos-stickynote/releases) for builds verified on fnOS hardware, the slim portable Windows client and full regression suites.
 
 ## Features
 
 | Area | Capabilities |
 |---|---|
 | **Writing** | Rich-text formatting, 4-tier line height with edit/preview parity, `Ctrl` multi-selection batch ops, `/` slash commands, global `Ctrl+F`/`Ctrl+H` find & replace, shortcuts panel, 3-second autosave |
-| **Tables & Media** | Visual 8×10 table grid picker, hover `+` row/column insert, cell merge/split & locked-header move; lossless GIF / animated WebP / APNG support |
-| **Reading** | Separate reading/edit modes, pinned header, independent h1–h3 outline scrolling, pointer-based wheel routing, interactive task checkboxes, folder ownership dot |
+| **Tables & Attachments** | Visual 8×10 table picker, table width resizing & cell background fill, hover `+` row/col insert & merge/split; lossless animated images, 24 attachment formats with client-side read-only preview center (PDF/Office/ZIP/audio/video/code), inline tiled video player |
+| **Outline & Mindmap** | Full-mode outline in reading & editing views (collapsible in preview), one-click read-only outline mindmap preview (4 layouts, fullscreen, cloud-synced node width resizing, right-click jump back), note total size badge |
 | **Folders & Tags** | 3-level nested folders (quota 100), bold level-1 & default folder, drag-to-folder move, note pinning (>5 collapse); full-stack tags (create, custom sort, cross-device sync) |
 | **Search** | SQLite FTS5 full-text index with LIKE fallback for short terms, plus `tag:` / `folder:` / `sort:` / `since:` / `until:` syntax |
-| **Security** | Per-note AES-256-GCM encryption, session folder access lock, TOTP 2FA, security-question recovery, three-layer anti-brute-force, default IPv4-only listener |
-| **History & Sharing** | Pre-save & 10-minute auto snapshots with preview/restore; read-only share links (1/7/30-day expiry, revocable, SHA-256 hashed tokens) |
-| **Backup & Admin** | Scheduled encrypted WebDAV `.snbak` backups, master-key export & verified restore; quotas, registration switch, searchable audit logs with clear & retention |
-| **Multi-platform** | Browser / PWA / dedicated mobile layout, fnOS App / FN Connect; sub-8 MB Windows portable client (offline SQLite + incremental sync) |
-| **Import & Export** | MD / HTML / TXT import (filename used as title by default, auto-extracts embedded Base64 static & animated images); Markdown (embedded images), batch ZIP & long-image PNG export |
+| **Security & Devices** | Per-note AES-256-GCM encryption, session folder lock, local-password window lock, Profile Device Management (online/offline status, single-device logout, instant remote kick), TOTP 2FA, default IPv4-only listener |
+| **History & Sharing** | Pre-save & 10-minute auto snapshots with preview/restore; public share links (1/7/30-day expiry, 1040/1280px width toggle, outline & mindmap preview, HD image viewer, live attachment download toggle & My Shares management) |
+| **Backup & Admin** | Scheduled encrypted WebDAV `.snbak` backups, master-key export & verified restore; 10-card Quotas & Limits panel, hot-reloaded attachment limit, registration switch, searchable audit logs |
+| **Multi-platform** | Browser / PWA / dedicated mobile layout (floating `+` button, more menu, scroll restoration), fnOS App / FN Connect; sub-9 MB Windows portable client (offline SQLite + incremental sync) |
+| **Import & Export** | Multi-file batch MD / HTML / TXT import (filename used as title by default, auto-extracts embedded static & animated images); Markdown (embedded images), batch ZIP & long-image PNG export |
 
 ## Highlights
 
@@ -90,15 +90,13 @@ English · [简体中文](README.md)
 
 ## Screenshots
 
-| Desktop · Reading & outline (nested folders / tags / dot) | Desktop · Dark mode |
+| Desktop · Reading & outline (nested folders / tags / dot) | Desktop · Outline Mindmap Preview |
 |---|---|
-| ![Desktop reading view](docs/images/pc-main.jpg) | ![Dark mode](docs/images/pc-dark.jpg) |
-| **Desktop · Editor & `/` slash menu** | **Desktop · Version history preview** |
-| ![Rich-text editor](docs/images/pc-editor.jpg) | ![Version history](docs/images/pc-history.jpg) |
-
-**Login-free read-only share page**
-
-<img src="docs/images/pc-share.jpg" alt="Sticky note public share page" width="100%">
+| ![Desktop reading view](docs/images/pc-main.jpg) | ![Outline mindmap preview](docs/images/pc-mindmap.jpg) |
+| **Desktop · Dark mode** | **Desktop · Editor & `/` slash menu** |
+| ![Dark mode](docs/images/pc-dark.jpg) | ![Rich-text editor](docs/images/pc-editor.jpg) |
+| **Desktop · Version history preview** | **Login-free read-only share page (1040/1280px + outline)** |
+| ![Version history](docs/images/pc-history.jpg) | ![Public share page](docs/images/pc-share.jpg) |
 
 **Mobile views (Note list · Reading view · Dark mode)**
 
@@ -106,7 +104,7 @@ English · [简体中文](README.md)
 |---|---|---|
 | ![Mobile note list](docs/images/m-list.jpg) | ![Mobile reading view](docs/images/m-note.jpg) | ![Mobile dark mode](docs/images/m-dark.jpg) |
 
-> Screenshots captured from **2.7.7** with synthetic demo data.
+> Screenshots captured from **2.8.1** and **2.7.7** with synthetic demo data (mindmap preview, public share page and mobile note list updated to 2.8.1).
 
 ## Quick Start
 
@@ -126,10 +124,10 @@ docker run -d --name sticky-note \
   -v sticky-note-data:/app/data \
   -e TZ=Asia/Shanghai \
   --restart unless-stopped \
-  davyang/sticky-note:2.8.0
+  davyang/sticky-note:2.8.1
 ```
 
-For production, pin a specific release tag (such as `2.8.0`); `latest` is available for quick evaluation. Data lives in `/app/data` (SQLite, attachments and `.jwt_secret`); back up that directory. The container uses plain TCP mode; the fnOS unix-socket gateway is only used by the fpk deployment.
+For production, pin a specific release tag (such as `2.8.1`); `latest` is available for quick evaluation. Data lives in `/app/data` (SQLite, attachments and `.jwt_secret`); back up that directory. The container uses plain TCP mode; the fnOS unix-socket gateway is only used by the fpk deployment.
 
 ### Standalone binary / Build from source
 
@@ -137,7 +135,7 @@ Requires Go 1.26.12+ and Node.js 22+; the desktop build also needs Wails CLI v2.
 
 ```bash
 make build          # builds release/<version>/sticky-note for current platform
-./release/2.8.0/sticky-note
+./release/2.8.1/sticky-note
 # http://localhost:13389 (the first registered user becomes admin)
 ```
 

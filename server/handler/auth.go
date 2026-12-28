@@ -212,15 +212,31 @@ func Login(c *gin.Context) {
 }
 
 func Logout(c *gin.Context) {
-	// 吊销该用户全部已签发 refresh token（v18.2）：
-	// fnOS 反代/iframe 环境下 Set-Cookie 清除未必生效（Path 改写、第三方 cookie 策略），
-	// 仅靠清 cookie 无法保证登出——残留 refresh cookie 会被前端 tryRefresh 静默复活会话。
-	// 递增 token_version 后旧 refresh 一律 401，服务端层面根治"退出后自动登录"。
-	// 代价：该账号所有设备会话同时失效（退出=全端退出），个人 NAS 场景可接受。
+	// v2.8.1-10：单设备退出——仅吊销当前设备对应的会话族（family_id），
+	// 不再递增全局 token_version 误杀其他已登录设备（如桌面端/其他浏览器）。
+	// 该设备对应的 Access + Refresh 同步实时失效，同样根治 fnOS 反代残留 Cookie 复活会话。
+	// 若为升级前的极老无 sid 会话，先尝试按 refresh_token 查找 family_id，仍无法定位时兜底全局吊销。
 	if userID, exists := c.Get("userID"); exists {
 		if id, ok := userID.(int64); ok {
-			if err := model.BumpTokenVersion(id); err != nil {
-				// 吊销失败不阻断登出（cookie 仍清、前端仍清本地状态），但记录日志
+			sid, _ := c.Get("sessionID")
+			sidStr, _ := sid.(string)
+			if sidStr == "" {
+				// 兜底：从 refresh cookie 解析旧会话所属 family
+				if rc, err := c.Cookie(refreshCookieName); err == nil && rc != "" {
+					if rClaims, perr := auth.ParseToken(rc); perr == nil && rClaims.UserID == id {
+						if rClaims.SessionID != "" {
+							sidStr = rClaims.SessionID
+						} else if sess, serr := model.FindRefreshSessionByJTI(rClaims.ID); serr == nil {
+							sidStr = sess.FamilyID
+						}
+					}
+				}
+			}
+			if sidStr != "" {
+				if _, err := model.RevokeUserSession(id, sidStr, "logout"); err != nil {
+					logger.Error("Logout: failed to revoke session %s for user %d: %v", sidStr, id, err)
+				}
+			} else if err := model.BumpTokenVersion(id); err != nil {
 				logger.Error("Logout: failed to bump token_version for user %d: %v", id, err)
 			}
 		}
@@ -298,21 +314,37 @@ func Refresh(c *gin.Context) {
 			// Auth0/Okta 生产默认同级。
 			if time.Since(*sess.RevokedAt) <= refreshReuseGrace {
 				if alive, aerr := model.HasActiveRefreshSession(sessFamily); aerr == nil && alive {
-					access, gerr := auth.GenerateAccessToken(user.ID, user.Username, user.Role, user.TokenVersion)
+					access, gerr := auth.GenerateAccessTokenWithSession(user.ID, user.Username, user.Role, user.TokenVersion, sessFamily)
 					if gerr != nil {
 						c.JSON(http.StatusInternalServerError, gin.H{"error": "签发会话失败"})
 						return
 					}
-					newRefresh, newJTI, gerr := auth.GenerateRefreshToken(user.ID, user.TokenVersion, refreshTTL, claims.Remember)
+					newRefresh, newJTI, gerr := auth.GenerateRefreshTokenWithSession(user.ID, user.TokenVersion, refreshTTL, claims.Remember, sessFamily)
 					if gerr != nil {
 						c.JSON(http.StatusInternalServerError, gin.H{"error": "签发会话失败"})
 						return
 					}
-					if gerr := model.CreateRefreshSession(user.ID, sessFamily, newJTI, sess.DeviceName, time.Now().Add(refreshTTL)); gerr != nil {
+					newExp := time.Now().Add(refreshTTL)
+					if gerr := model.CreateRefreshSession(user.ID, sessFamily, newJTI, sess.DeviceName, newExp); gerr != nil {
 						logger.Error("Refresh: grace re-issue for family %s: %v", sessFamily, gerr)
 						c.JSON(http.StatusInternalServerError, gin.H{"error": "签发会话失败"})
 						return
 					}
+					meta := parseClientMeta(c)
+					if meta.DeviceName == "" || (meta.ClientType == "web" && sess.DeviceName != "") {
+						meta.DeviceName = sess.DeviceName
+					}
+					_ = model.EnsureOrExtendUserSession(&model.UserSession{
+						FamilyID:   sessFamily,
+						UserID:     user.ID,
+						DeviceID:   meta.DeviceID,
+						DeviceName: meta.DeviceName,
+						ClientType: meta.ClientType,
+						Platform:   meta.Platform,
+						UserAgent:  meta.UserAgent,
+						IPAddress:  c.ClientIP(),
+						ExpiresAt:  newExp.Unix(),
+					})
 					logger.AuditEvent("refresh", user.Username, c.ClientIP(), "grace-reissued",
 						fmt.Sprintf("reuse within grace window (family=%s, old_jti=%s); re-issued new jti=%s", sess.FamilyID, claims.ID, newJTI))
 					setRefreshCookie(c, newRefresh, claims.Remember)
@@ -321,11 +353,14 @@ func Refresh(c *gin.Context) {
 					return
 				}
 			}
-			// 重放检测：宽限期外（或 family 已死）→ 撤销整个 family + 401
+			// 重放检测或设备已被明确下线：宽限期外（或 family 已死）→ 撤销整个 family + 401
 			// v21.97（审计 L-03）：审计日志补 family_id，便于溯源被吊销的会话族
-			logger.AuditEvent("refresh", user.Username, c.ClientIP(), "blocked", fmt.Sprintf("refresh token replay detected (family=%s, jti=%s)", sess.FamilyID, claims.ID))
-			_ = model.RevokeRefreshFamily(sess.FamilyID)
-			c.JSON(http.StatusUnauthorized, gin.H{"error": "会话已失效，请重新登录"})
+			logger.AuditEvent("refresh", user.Username, c.ClientIP(), "blocked", fmt.Sprintf("refresh token replay/revoked (family=%s, jti=%s)", sess.FamilyID, claims.ID))
+			_, _ = model.RevokeUserSession(user.ID, sess.FamilyID, "replay_or_revoked")
+			c.JSON(http.StatusUnauthorized, gin.H{
+				"error": "当前设备已下线，请重新登录",
+				"code":  "SESSION_REVOKED",
+			})
 			return
 		}
 		if time.Now().After(sess.ExpiresAt) {
@@ -350,7 +385,7 @@ func Refresh(c *gin.Context) {
 		return
 	}
 
-	access, err := auth.GenerateAccessToken(user.ID, user.Username, user.Role, user.TokenVersion)
+	access, err := auth.GenerateAccessTokenWithSession(user.ID, user.Username, user.Role, user.TokenVersion, sessFamily)
 	if err != nil {
 		c.JSON(http.StatusInternalServerError, gin.H{"error": "签发会话失败"})
 		return
@@ -359,17 +394,19 @@ func Refresh(c *gin.Context) {
 	// cookie 与响应体双通道同步更新，前端本地存储随之替换。
 	// v21.108 P1-9：新票继承旧票 claims.Remember（「记住我」语义全程一致），
 	// 不再由 cookie 持久性反推 TTL 阈值。
-	newRefresh, newJTI, err := auth.GenerateRefreshToken(user.ID, user.TokenVersion, refreshTTL, claims.Remember)
+	newRefresh, newJTI, err := auth.GenerateRefreshTokenWithSession(user.ID, user.TokenVersion, refreshTTL, claims.Remember, sessFamily)
 	if err != nil {
 		c.JSON(http.StatusInternalServerError, gin.H{"error": "签发会话失败"})
 		return
 	}
+	newExp := time.Now().Add(refreshTTL)
+	meta := parseClientMeta(c)
+	devName := meta.DeviceName
+	if sess != nil && sess.DeviceName != "" && meta.ClientType == "web" {
+		devName = sess.DeviceName
+	}
 	// R-1 修复（v1.0.134 审计缺陷）：轮转改为「单事务 + CAS + fail-closed」原子操作。
-	// 旧实现用 5 次独立 DB 调用、且把吊销错误 `_ =` 丢弃 → 并发持同一旧 token 可双花、
-	// 旧票吊销失败被静默忽略。现改为 model.RotateRefreshSessionTx 在一个事务内完成
-	// ① CAS 吊销旧 jti ② 同 family 签新会话 ③ touch 旧票 ④ 更新 users.refresh_jti，
-	// 任一写失败整体回滚（fail-closed：宁可本次换票失败，不留下"旧票仍可用"的中间态）。
-	rotated, err := model.RotateRefreshSessionTx(user.ID, sessFamily, claims.ID, newJTI, "", time.Now().Add(refreshTTL))
+	rotated, err := model.RotateRefreshSessionTx(user.ID, sessFamily, claims.ID, newJTI, devName, newExp)
 	if err != nil {
 		logger.Error("Refresh: rotate refresh session for user %d: %v", user.ID, err)
 		c.JSON(http.StatusInternalServerError, gin.H{"error": "签发会话失败"})
@@ -378,12 +415,25 @@ func Refresh(c *gin.Context) {
 	if !rotated {
 		// CAS 未命中：旧 jti 已被吊销（重放或并发抢用）。撤销整个 family 并返 401，
 		// 与上方重放检测同源，保证一次性 token 语义不被双花击穿。
-		// v21.97（审计 L-03）：审计日志补 family_id，便于溯源
 		logger.AuditEvent("refresh", user.Username, c.ClientIP(), "blocked", fmt.Sprintf("rotated=false: old jti already revoked (replay/concurrent) family=%s", sessFamily))
-		_ = model.RevokeRefreshFamily(sessFamily)
-		c.JSON(http.StatusUnauthorized, gin.H{"error": "会话已失效，请重新登录"})
+		_, _ = model.RevokeUserSession(user.ID, sessFamily, "replay_concurrent")
+		c.JSON(http.StatusUnauthorized, gin.H{
+			"error": "当前设备已下线，请重新登录",
+			"code":  "SESSION_REVOKED",
+		})
 		return
 	}
+	_ = model.EnsureOrExtendUserSession(&model.UserSession{
+		FamilyID:   sessFamily,
+		UserID:     user.ID,
+		DeviceID:   meta.DeviceID,
+		DeviceName: devName,
+		ClientType: meta.ClientType,
+		Platform:   meta.Platform,
+		UserAgent:  meta.UserAgent,
+		IPAddress:  c.ClientIP(),
+		ExpiresAt:  newExp.Unix(),
+	})
 	setRefreshCookie(c, newRefresh, claims.Remember) // v21.108 P1-9：持久性=登录时 remember 选择（经 claims 继承），TTL 猜测废除
 	setAccessCookie(c, access)
 	c.JSON(http.StatusOK, gin.H{"user": user, "access_token": access, "refresh_token": newRefresh})

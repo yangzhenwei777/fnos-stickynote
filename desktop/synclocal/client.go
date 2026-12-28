@@ -111,6 +111,7 @@ func (cl *Client) do(method, path string, reqBody any, out any) error {
 	}
 	req.Header.Set("Content-Type", "application/json")
 	req.Header.Set("Authorization", "Bearer "+cl.AccessToken())
+	applyDesktopMetaHeaders(req, cl.Device)
 	res, err := cl.http.Do(req)
 	if err != nil {
 		// v21.202：传输层失败先分流成可执行中文（网络/代理不可达 vs 业务错误）。
@@ -137,7 +138,7 @@ func (cl *Client) do(method, path string, reqBody any, out any) error {
 		if res.StatusCode == 401 && cl.badCredsOn401 {
 			return fmt.Errorf("%w: %s", ErrBadCredentials, strings.TrimSpace(string(body)))
 		}
-		return ErrAuthRevoked
+		return classifyAuth401Error(body)
 	}
 	if res.StatusCode < 200 || res.StatusCode > 299 { // 202 Accepted（快照创建）亦属成功
 		return fmt.Errorf("sync http %d: %s", res.StatusCode, strings.TrimSpace(string(body)))

@@ -126,6 +126,10 @@ func Setup(uploadDir string, webDir string) http.Handler {
 		auth.GET("/sync/snapshot/:id", syncsrv.SnapshotStatus)
 		auth.GET("/sync/snapshot/:id/download", syncsrv.SnapshotDownload)
 		auth.POST("/auth/logout", handler.Logout)
+		auth.GET("/auth/session-check", handler.SessionCheck)
+		auth.GET("/auth/sessions", handler.ListSessions)
+		auth.DELETE("/auth/sessions/:family_id", handler.RevokeSession)
+		auth.POST("/auth/sessions/revoke-others", handler.RevokeOtherSessions)
 		auth.POST("/auth/change-password", handler.ChangePassword)
 		auth.PUT("/auth/security-question", handler.UpdateSecurityQuestion)
 		auth.GET("/notes", handler.ListNotes)
@@ -183,6 +187,9 @@ func Setup(uploadDir string, webDir string) http.Handler {
 		auth.PUT("/notes/:id/pin", handler.PinNote)
 		// 配额（v19.1）：返回当前用户的笔记数/存储占用/上限
 		auth.GET("/quota", handler.GetQuota)
+		// v2.8.1-8 用户跨端偏好设置（如思维导图节点宽度，不修改笔记正文与 updated_at）
+		auth.GET("/user/preferences/:key", handler.GetUserPreference)
+		auth.PUT("/user/preferences/:key", handler.SetUserPreference)
 		// 附件管理（列出当前用户/指定笔记附件、校验引用并删除）
 		auth.GET("/attachments", handler.ListAttachments)
 		auth.DELETE("/attachments/:filename", handler.DeleteAttachment)

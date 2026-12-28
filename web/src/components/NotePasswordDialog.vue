@@ -32,6 +32,7 @@
     </template>
     <template v-else>
       <el-input
+        ref="pwdInputRef"
         v-model="inputVal"
         type="password"
         show-password
@@ -59,7 +60,7 @@
 // 纯 presentational——状态与提交逻辑仍由父组件的 useNoteEncrypt composable 持有：
 // 可见性经 v-model(modelValue)，两个输入框经 v-model:input / v-model:confirm 双向回传，
 // 确认/回车经 @submit 冒泡给父组件的 handlePwdSubmit（内部注入 enterEditMode 回调）。
-import { computed } from 'vue'
+import { ref, computed, watch, nextTick } from 'vue'
 
 const props = defineProps({
   modelValue: {
@@ -100,11 +101,24 @@ const props = defineProps({
   }
 })
 
-const emit = defineEmits(['update:modelValue', 'update:input', 'update:confirm', 'submit'])
+const emit = defineEmits(['update:modelValue', 'update:input', 'update:confirm', 'submit', 'cancel'])
+
+const pwdInputRef = ref(null)
 
 const visible = computed({
   get: () => props.modelValue,
-  set: (v) => emit('update:modelValue', v)
+  set: (v) => {
+    emit('update:modelValue', v)
+    if (!v) emit('cancel')
+  }
+})
+
+watch(() => props.modelValue, (open) => {
+  if (open && props.mode !== 'encrypt') {
+    nextTick(() => {
+      pwdInputRef.value?.focus?.()
+    })
+  }
 })
 const inputVal = computed({
   get: () => props.input,

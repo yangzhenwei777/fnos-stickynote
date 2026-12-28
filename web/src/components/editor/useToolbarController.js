@@ -14,6 +14,11 @@ import { classifyUploadFiles } from '@/utils/attachments'
 import { ATTACHMENT_ACTIONS_KEY } from '@/composables/useAttachmentUploadQueue'
 import { getActiveLineHeight, resolveLineHeightPreset } from './lineHeight'
 import {
+  isTableBackgroundSelection,
+  applyTableCellBackground,
+  collectSelectedTableCells
+} from './tableOps'
+import {
   hasMultiSelection,
   applyMultiToggleMark,
   applyMultiTextStyleAttr,
@@ -221,10 +226,20 @@ const textColor = computed(() => {
   return props.editor.getAttributes('textStyle').color || '#000000'
 })
 
+function isTableCellBgTarget(ed) {
+  return isTableBackgroundSelection(ed)
+}
+
 const bgColor = computed(() => {
   trackToolbar()
-  if (!props.editor) return '#fde047'
-  return props.editor.getAttributes('highlight').color || '#fde047'
+  const ed = props.editor
+  if (!ed) return '#fde047'
+  if (isTableCellBgTarget(ed)) {
+    return ed.getAttributes('tableCell').backgroundColor ||
+      ed.getAttributes('tableHeader').backgroundColor ||
+      '#fde047'
+  }
+  return ed.getAttributes('highlight').color || '#fde047'
 })
 
 const isParagraph = computed(() => {
@@ -323,7 +338,11 @@ function clearFormat() {
   const ed = props.editor
   if (!ed) return
   if (hasMultiSelection(ed.state) && applyMultiClearFormat(ed)) return
-  ed.chain().focus().unsetAllMarks().clearNodes().run()
+  const shouldClearCellBg = isTableCellBgTarget(ed)
+  if (shouldClearCellBg) {
+    applyTableCellBackground(ed, null)
+  }
+  ed.chain().unsetAllMarks().clearNodes().focus().run()
 }
 
 function applyBlock(cmd) {
@@ -431,6 +450,11 @@ function setBgColor(color) {
   const ed = props.editor
   if (!ed) return
   if (hasMultiSelection(ed.state) && applyMultiHighlight(ed, color || null)) return
+  if (isTableCellBgTarget(ed)) {
+    applyTableCellBackground(ed, color || null)
+    ed.commands.focus()
+    return
+  }
   ed.chain().focus().setHighlight({ color }).run()
 }
 
@@ -438,7 +462,11 @@ function clearBgColor() {
   const ed = props.editor
   if (!ed) return
   if (hasMultiSelection(ed.state) && applyMultiHighlight(ed, null)) return
-  ed.chain().focus().unsetHighlight().run()
+  const hasCells = collectSelectedTableCells(ed.state).size > 0
+  if (hasCells) {
+    applyTableCellBackground(ed, null)
+  }
+  ed.chain().unsetHighlight().focus().run()
 }
 
 // v20.1 / v2.7.4: 插入表格（默认 3×3，支持可视化行列选择器传参）

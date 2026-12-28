@@ -175,8 +175,8 @@
   border: 1px solid var(--border-light, #d1d5db);
 }
 
-/* 窄屏：工具栏不换行，横向滚动（v21.125 随组件自 TiptapEditor 迁入） */
-@media (max-width: 640px) {
+/* 窄屏（手机及小平板）：工具栏不换行，横向滚动（v21.125 迁入，v2.8.1-4 放宽至 768px） */
+@media (max-width: 768px) {
   .editor-toolbar {
     flex-wrap: nowrap;
     overflow-x: auto;

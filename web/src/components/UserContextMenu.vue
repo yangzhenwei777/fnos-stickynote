@@ -53,6 +53,14 @@
       <button
         class="sn-ctx-item"
         type="button"
+        @click="choose('lock-window')"
+      >
+        <span class="sn-item-icon"><el-icon><Lock /></el-icon></span>
+        <span>锁定窗口</span>
+      </button>
+      <button
+        class="sn-ctx-item"
+        type="button"
         @click="choose('about')"
       >
         <span class="sn-item-icon">
@@ -105,7 +113,7 @@
 <script setup>
 import { ref, computed, watch, nextTick, onUnmounted } from 'vue'
 import {
-  User, UserFilled, Setting, FolderOpened, Document, SwitchButton
+  User, UserFilled, Setting, FolderOpened, Document, SwitchButton, Lock
 } from '@element-plus/icons-vue'
 import { registerActiveMenu, unregisterActiveMenu } from '@/utils/activeMenu'
 

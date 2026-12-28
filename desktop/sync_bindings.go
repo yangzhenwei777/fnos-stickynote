@@ -341,6 +341,7 @@ func (l *LocalService) finishRemoteLogin(username string, sess *localauth.Sessio
 	// state 探测，数据要等调度器下一个空闲周期（Idle=5min）才来，用户看到的是
 	// "登录成功但同步不完整"（v21.140 修）。
 	before := schedulerRounds()
+	l.sessionKicked = false
 	mountWorker(sess, access, l.uploadDir)
 	l.deviceID = device
 	// PIN 熔断只在**用户确实完成认证**时复位。v21.202 曾把它挂在 State() 成功路径上，

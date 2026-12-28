@@ -398,15 +398,15 @@
 }
 @media (max-width: 768px) {
 /* 2.6.4：修复迁移期误写的双重嵌套选择器（规则从未生效，移动端页边距实际为 0）。
-   移动端左右 16px 页边距 + 顶部 16px 与顶栏拉开距离，底部 12px。 */
+   v2.8.1-4：移动端底部预留 88px+安全区留白，防止右下角悬浮 + 按钮遮挡末条笔记与分页栏。 */
 .notes-list-container {
-    padding: 16px 16px 12px;
+    padding: 12px 16px calc(88px + env(safe-area-inset-bottom));
   }
 .notes-list-container .notes-list-header {
     flex-direction: column;
     align-items: stretch;
-    gap: 12px;
-    margin-bottom: 12px; /* F-8：移动端标题栏下间距统一 12px（覆盖 PC 24px） */
+    gap: 8px;
+    margin-bottom: 8px;
   }
 .notes-list-container .header-left {
     justify-content: space-between;
@@ -433,11 +433,8 @@
     padding: 4px 10px;
   }
 .notes-list-container .header-right {
-    width: 100%;
-    /* v21.98（用户需求）：4 个操作按钮改横向一行等宽均分
-       （替代 v21.80 的 2×2 均布——用户反馈单行更符合操作习惯，最长按钮 4 字在
-       ≥320px 屏宽下可容纳；极窄屏如有溢出再评估） */
-    flex-wrap: nowrap;
+    /* v2.8.1-4 方案 1：移动端隐藏顶部 4 按钮行，导入/批量/导出全部收进右上角 ⋯ 菜单，新建走右下角悬浮 + */
+    display: none;
   }
 .notes-list-container .header-right .el-button {
     /* 等宽均分：4 按钮一行，flex-basis 0 让宽度完全由 flex 分配 */
@@ -452,13 +449,20 @@
     justify-content: center;
   }
 .notes-list-container .notes-list-toolbar {
+    /* v2.8.1-4：移动端搜索框随列表自然滚走，隐藏空 filter-group 消除下方多余空隙 */
     flex-direction: column;
-    gap: 12px;
-    margin-bottom: 12px; /* F-8：移动端工具栏下间距统一 12px（覆盖 PC 24px） */
+    gap: 0;
+    margin-bottom: 12px;
   }
 .notes-list-container .search-box {
     width: 100%;
     min-width: auto;
+  }
+.notes-list-container .short-query-hint {
+    position: static;
+    margin-top: 6px;
+    padding-left: 4px;
+    line-height: 1.4;
   }
 .notes-list-container /* v21.98（用户需求）：搜索框文字与「共 X 条笔记」统一 13px
      （Element Plus el-input 默认 14px，与 notes-count 13px 不一致） */
@@ -466,8 +470,8 @@
     font-size: 13px;
   }
 .notes-list-container .filter-group {
-    width: 100%;
-    gap: 12px; /* F-8：移动端筛选组间距统一 12px（原 8px 与全局不一致） */
+    /* v2.8.1-4：移动端无排序项，直接隐藏空容器消除搜索框下方 12px 多余空隙 */
+    display: none;
   }
 .notes-list-container /* 移动端隐藏排序筛选（屏幕空间紧张，保持默认排序即可） */
   .sort-filter {
@@ -515,6 +519,32 @@
   .notes-list-container .el-pagination {
     flex-wrap: wrap;
     justify-content: center;
+  }
+  /* v2.8.1-4：移动端笔记列表右下角悬浮「+」新建按钮（FAB） */
+  .notes-list-container .nl-mobile-fab {
+    position: fixed;
+    right: 20px;
+    bottom: calc(24px + env(safe-area-inset-bottom));
+    z-index: 90;
+    width: 54px;
+    height: 54px;
+    border-radius: 50%;
+    border: none;
+    background: var(--primary-color);
+    color: #fff;
+    font-size: 24px;
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    cursor: pointer;
+    box-shadow: 0 6px 18px color-mix(in srgb, var(--primary-color) 36%, transparent);
+    transition: transform 0.14s ease, opacity 0.14s ease;
+  }
+  .notes-list-container .nl-mobile-fab:active {
+    transform: scale(0.93);
+  }
+  .notes-list-container .nl-mobile-fab:disabled {
+    opacity: 0.65;
   }
 }
 

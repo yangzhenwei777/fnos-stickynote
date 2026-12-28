@@ -323,6 +323,28 @@
       </template>
 
       <div class="sn-ctx-divider" />
+      <div
+        class="sn-table-width-row"
+        role="group"
+        aria-label="表格宽度"
+      >
+        <span class="sn-table-width-label">表格宽度</span>
+        <div class="sn-table-width-pills">
+          <button
+            v-for="preset in widthPresets"
+            :key="preset"
+            type="button"
+            class="sn-table-width-pill"
+            :class="{ active: isWidthActive(preset) }"
+            :disabled="preset < (context.minTableWidth || 25)"
+            @click="choose('width:' + preset)"
+          >
+            {{ preset }}%
+          </button>
+        </div>
+      </div>
+
+      <div class="sn-ctx-divider" />
       <button
         type="button"
         class="sn-ctx-item danger"
@@ -394,6 +416,7 @@
 <script setup>
 import { ref, computed, watch, nextTick, onUnmounted } from 'vue'
 import { registerActiveMenu, unregisterActiveMenu } from '@/utils/activeMenu'
+import { TABLE_WIDTH_PRESETS } from './tablePctView'
 
 const props = defineProps({
   visible: { type: Boolean, default: false },
@@ -403,8 +426,14 @@ const props = defineProps({
 })
 
 const emit = defineEmits(['close', 'command'])
+const widthPresets = TABLE_WIDTH_PRESETS
 const menuRef = ref(null)
 const pos = ref({ left: 0, top: 0 })
+
+function isWidthActive (preset) {
+  const cur = props.context?.tableWidth || 100
+  return Math.abs(cur - preset) <= 2
+}
 
 const hasMoveActions = computed(() => {
   const c = props.context
@@ -482,3 +511,54 @@ onUnmounted(() => {
   detach()
 })
 </script>
+
+<style>
+.sn-table-ctx-menu .sn-table-width-row {
+  padding: 6px 10px 4px;
+  display: flex;
+  flex-direction: column;
+  gap: 5px;
+}
+
+.sn-table-ctx-menu .sn-table-width-label {
+  font-size: 11.5px;
+  color: var(--text-secondary, #64748b);
+  line-height: 1.2;
+}
+
+.sn-table-ctx-menu .sn-table-width-pills {
+  display: flex;
+  align-items: center;
+  gap: 4px;
+}
+
+.sn-table-ctx-menu .sn-table-width-pill {
+  flex: 1;
+  border: 1px solid var(--border-color, #e2e8f0);
+  background: var(--bg-primary, #fff);
+  color: var(--text-primary, #334155);
+  border-radius: 5px;
+  padding: 3px 5px;
+  font-size: 11.5px;
+  line-height: 1.2;
+  cursor: pointer;
+  transition: background-color 0.15s, border-color 0.15s, color 0.15s;
+}
+
+.sn-table-ctx-menu .sn-table-width-pill:hover:not(:disabled) {
+  border-color: var(--primary-color, #2563eb);
+  color: var(--primary-color, #2563eb);
+}
+
+.sn-table-ctx-menu .sn-table-width-pill.active {
+  background: var(--primary-color, #2563eb);
+  border-color: var(--primary-color, #2563eb);
+  color: #fff;
+  font-weight: 500;
+}
+
+.sn-table-ctx-menu .sn-table-width-pill:disabled {
+  opacity: 0.4;
+  cursor: not-allowed;
+}
+</style>

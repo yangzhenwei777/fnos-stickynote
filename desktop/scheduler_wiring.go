@@ -359,9 +359,11 @@ func startScheduler(l *LocalService) {
 				if err == nil {
 					return
 				}
-				// 后台轮次拿到 401 类终态：与手工 SyncNow 同一降级口径（只卸工不清封存），
-				// 否则用户看到的是"自动同步一直在跑却没反应"。
-				if errors.Is(err, synclocal.ErrAuthRevoked) {
+				// 后台轮次拿到 401 类终态：明确被下线（SESSION_REVOKED）则立即清本机凭据切换离线态；
+				// 其他 401 走原有降级口径（只卸工不清封存）。
+				if errors.Is(err, synclocal.ErrSessionRevoked) {
+					l.handleSessionKicked("后台同步检测到本设备已下线")
+				} else if errors.Is(err, synclocal.ErrAuthRevoked) {
 					l.demoteToRelogin("后台同步期间凭据失效")
 				}
 			},

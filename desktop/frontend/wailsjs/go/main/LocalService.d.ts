@@ -19,6 +19,8 @@ export function BootstrapStatus():Promise<bootstrap.PhaseState>;
 
 export function CheckForUpdates():Promise<main.UpdateCheckResult>;
 
+export function CheckRemoteSession():Promise<Record<string, any>>;
+
 export function ClearAllTrustedCerts():Promise<void>;
 
 export function ConflictList(arg1:boolean,arg2:number,arg3:number):Promise<main.ConflictPage>;
@@ -71,6 +73,8 @@ export function GetPublicConfig():Promise<Record<string, string>>;
 
 export function GetQuota():Promise<Record<string, any>>;
 
+export function GetUserPreference(arg1:string):Promise<Record<string, any>>;
+
 export function GetVersion():Promise<string>;
 
 export function ImportNote(arg1:string,arg2:Array<number>,arg3:any):Promise<model.Note>;
@@ -86,6 +90,8 @@ export function ListMyShares():Promise<Record<string, any>>;
 export function ListNoteShares(arg1:number):Promise<Record<string, any>>;
 
 export function ListNotes(arg1:number,arg2:number,arg3:string,arg4:string,arg5:string,arg6:any):Promise<model.NoteListResponse>;
+
+export function ListSessions():Promise<Record<string, any>>;
 
 export function ListTags():Promise<Array<string>>;
 
@@ -155,11 +161,17 @@ export function RevokeMyShare(arg1:number):Promise<Record<string, any>>;
 
 export function RevokeNoteShare(arg1:number,arg2:number):Promise<Record<string, any>>;
 
+export function RevokeOtherSessions():Promise<Record<string, any>>;
+
+export function RevokeSession(arg1:string):Promise<Record<string, any>>;
+
 export function RevokeTrustedCert(arg1:string):Promise<void>;
 
 export function RuntimeStatus():Promise<Record<string, any>>;
 
 export function SetUnlockPIN(arg1:string):Promise<void>;
+
+export function SetUserPreference(arg1:string,arg2:any):Promise<Record<string, any>>;
 
 export function SetupStatus():Promise<Record<string, any>>;
 

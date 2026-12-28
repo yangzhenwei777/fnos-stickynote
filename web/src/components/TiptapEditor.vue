@@ -8,8 +8,11 @@
       :tick="toolbarTick"
       :search-open="searchOpen"
       :shortcuts-open="shortcutsOpen"
+      :show-outline-btn="showOutlineBtn"
+      :outline-open="outlineOpen"
       @toggle-search="toggleSearchBar"
       @open-shortcuts="shortcutsOpen = true"
+      @toggle-outline="emit('toggle-outline')"
     />
 
     <SearchReplaceBar
@@ -22,78 +25,81 @@
       @close="closeSearchBar"
     />
 
-    <div
-      ref="editorScrollRef"
-      class="editor-content"
-      @mousedown.capture="onEditorMouseDown"
-      @mousemove="onEditorMouseMove"
-      @mouseleave="hideTablePlus"
-      @scroll.passive="hideTablePlus"
-      @contextmenu="handleContentContextMenu"
-    >
-      <editor-content :editor="editor" />
+    <div class="editor-body">
+      <div
+        ref="editorScrollRef"
+        class="editor-content"
+        @mousedown.capture="onEditorMouseDown"
+        @mousemove="onEditorMouseMove"
+        @mouseleave="hideTablePlus"
+        @scroll.passive="hideTablePlus"
+        @contextmenu="handleContentContextMenu"
+      >
+        <editor-content :editor="editor" />
 
-      <!-- v2.7.2 表格悬停快速增列/增行 + 按钮（Joplin 风格：贴合当前列右边框/首列下边框交界线） -->
-      <button
-        v-if="tablePlus.colVisible"
-        type="button"
-        class="table-plus-btn table-plus-col"
-        title="右侧插入列"
-        aria-label="右侧插入列"
-        :style="{ left: tablePlus.colX + 'px', top: tablePlus.colY + 'px' }"
-        @mousedown.prevent.stop
-        @click.stop="onTablePlusAddCol"
-      >
-        <svg
-          viewBox="0 0 16 16"
-          width="11"
-          height="11"
-          fill="none"
-          stroke="currentColor"
-          stroke-width="2.2"
-          stroke-linecap="round"
-        ><line
-          x1="8"
-          y1="3"
-          x2="8"
-          y2="13"
-        /><line
-          x1="3"
-          y1="8"
-          x2="13"
-          y2="8"
-        /></svg>
-      </button>
-      <button
-        v-if="tablePlus.rowVisible"
-        type="button"
-        class="table-plus-btn table-plus-row"
-        title="下方插入行"
-        aria-label="下方插入行"
-        :style="{ left: tablePlus.rowX + 'px', top: tablePlus.rowY + 'px' }"
-        @mousedown.prevent.stop
-        @click.stop="onTablePlusAddRow"
-      >
-        <svg
-          viewBox="0 0 16 16"
-          width="11"
-          height="11"
-          fill="none"
-          stroke="currentColor"
-          stroke-width="2.2"
-          stroke-linecap="round"
-        ><line
-          x1="8"
-          y1="3"
-          x2="8"
-          y2="13"
-        /><line
-          x1="3"
-          y1="8"
-          x2="13"
-          y2="8"
-        /></svg>
-      </button>
+        <!-- v2.7.2 表格悬停快速增列/增行 + 按钮（Joplin 风格：贴合当前列右边框/首列下边框交界线） -->
+        <button
+          v-if="tablePlus.colVisible"
+          type="button"
+          class="table-plus-btn table-plus-col"
+          title="右侧插入列"
+          aria-label="右侧插入列"
+          :style="{ left: tablePlus.colX + 'px', top: tablePlus.colY + 'px' }"
+          @mousedown.prevent.stop
+          @click.stop="onTablePlusAddCol"
+        >
+          <svg
+            viewBox="0 0 16 16"
+            width="11"
+            height="11"
+            fill="none"
+            stroke="currentColor"
+            stroke-width="2.2"
+            stroke-linecap="round"
+          ><line
+            x1="8"
+            y1="3"
+            x2="8"
+            y2="13"
+          /><line
+            x1="3"
+            y1="8"
+            x2="13"
+            y2="8"
+          /></svg>
+        </button>
+        <button
+          v-if="tablePlus.rowVisible"
+          type="button"
+          class="table-plus-btn table-plus-row"
+          title="下方插入行"
+          aria-label="下方插入行"
+          :style="{ left: tablePlus.rowX + 'px', top: tablePlus.rowY + 'px' }"
+          @mousedown.prevent.stop
+          @click.stop="onTablePlusAddRow"
+        >
+          <svg
+            viewBox="0 0 16 16"
+            width="11"
+            height="11"
+            fill="none"
+            stroke="currentColor"
+            stroke-width="2.2"
+            stroke-linecap="round"
+          ><line
+            x1="8"
+            y1="3"
+            x2="8"
+            y2="13"
+          /><line
+            x1="3"
+            y1="8"
+            x2="13"
+            y2="8"
+          /></svg>
+        </button>
+      </div>
+      <slot name="outline" />
     </div>
 
     <TableContextMenu
@@ -212,10 +218,18 @@ const props = defineProps({
   modelValue: {
     type: String,
     default: ''
+  },
+  showOutlineBtn: {
+    type: Boolean,
+    default: false
+  },
+  outlineOpen: {
+    type: Boolean,
+    default: false
   }
 })
 
-const emit = defineEmits(['update:modelValue', 'ready'])
+const emit = defineEmits(['update:modelValue', 'ready', 'toggle-outline'])
 const attachmentActions = inject(ATTACHMENT_ACTIONS_KEY, null)
 
 function extractAllTransferFiles(dt) {
@@ -468,8 +482,51 @@ const editor = useEditor({
       editor.value?.chain().focus().insertContent(converted).run()
       return true
     },
+    handleDOMEvents: {
+      // v2.8.1-8：禁止在表格内选中表格或文字后触发原生/ProseMirror 拖拽移动（防误操作；列宽/总宽把手走 mousedown 不受影响）
+      dragstart: (view, event) => {
+        const target = event.target
+        if (target instanceof Element && target.closest('table')) {
+          event.preventDefault()
+          return true
+        }
+        const sel = view.state?.selection
+        if (sel) {
+          if (sel.$anchorCell || sel.$headCell) {
+            event.preventDefault()
+            return true
+          }
+          const inTable = ($pos) => {
+            for (let d = $pos.depth; d > 0; d--) {
+              if ($pos.node(d).type.name === 'table') return true
+            }
+            return false
+          }
+          if (inTable(sel.$from) || inTable(sel.$to)) {
+            event.preventDefault()
+            return true
+          }
+        }
+        return false
+      }
+    },
     handleDrop: (view, event, _slice, moved) => {
-      if (moved) return false
+      if (moved) {
+        const target = event.target
+        const sel = view.state?.selection
+        const inTableTarget = target instanceof Element && Boolean(target.closest('table'))
+        const inTableSel = Boolean(sel && (sel.$anchorCell || sel.$headCell || (() => {
+          for (let d = sel.$from.depth; d > 0; d--) {
+            if (sel.$from.node(d).type.name === 'table') return true
+          }
+          return false
+        })()))
+        if (inTableTarget || inTableSel) {
+          event.preventDefault()
+          return true
+        }
+        return false
+      }
       const allFiles = extractAllTransferFiles(event.dataTransfer)
       if (!allFiles.length) return false
       const { images, attachments, rejected } = classifyUploadFiles(allFiles)
@@ -644,10 +701,30 @@ function handleContentContextMenu(e) {
   openEditorContextMenu(e)
 }
 
+function scrollToHeading(index, selector = 'h1, h2, h3', flash = false) {
+  const host = editorScrollRef.value
+  if (!host) return
+  if (typeof index !== 'number' || index < 0) {
+    host.scrollTo({ top: 0, behavior: 'smooth' })
+    return
+  }
+  const headings = host.querySelectorAll(selector)
+  const target = headings[index]
+  if (!target) return
+  target.scrollIntoView({ behavior: 'smooth', block: 'start' })
+  if (flash) {
+    target.classList.remove('sn-heading-jump-flash')
+    void target.offsetWidth
+    target.classList.add('sn-heading-jump-flash')
+    setTimeout(() => target.classList.remove('sn-heading-jump-flash'), 1600)
+  }
+}
+
 // v21.85：flushContent 供父组件在保存/切换/预览等关键路径强制同步内容；
 // v2.7.5-2：openSearchBar / closeSearchBar 供 NotesView 全局 Ctrl+F/H 接管调用；
+// v2.8.1-6：scrollToHeading 供编辑态大纲 / 思维导图节点跳转调用；
 // editor 暴露供组件测试断言（生产代码不应直接使用）
-defineExpose({ flushContent, editor, openSearchBar, closeSearchBar })
+defineExpose({ flushContent, editor, openSearchBar, closeSearchBar, scrollToHeading })
 
 watch(() => props.modelValue, (newValue) => {
   const ed = editor.value

@@ -286,6 +286,14 @@
           </template>
         </el-dialog>
         <span class="notes-count">共 {{ total }} 条笔记</span>
+        <MobileListMoreMenu
+          v-if="isMobile"
+          :batch-mode="batchMode"
+          :exporting-all="exportingAll"
+          @import="triggerImport"
+          @toggle-batch="toggleBatchMode"
+          @export-all="exportAll"
+        />
       </div>
       <div class="header-right">
         <input
@@ -485,6 +493,7 @@
       >
         <div
           class="note-card"
+          :data-note-id="note.id"
           :class="{
             'batch-selected': batchMode && selectedIds.has(note.id),
             'is-pinned': note.is_pinned,
@@ -603,31 +612,7 @@
             {{ stripHtml(note.content, 100) }}
           </div>
         
-          <!-- v21.115（用户需求）：笔记条目内修改时间栏前台隐藏（含已隐藏的标签区，
-             footer 整体不再渲染；后端 updated_at/tags 链路全保留） -->
-          <div
-            v-if="false"
-            class="note-footer"
-          >
-            <div class="note-meta">
-              <span class="note-time">
-                <el-icon><Clock /></el-icon>
-                {{ formatDate(note.updated_at) }}
-              </span>
-            </div>
-            <div
-              v-if="false && note.tags"
-              class="note-tags"
-            >
-              <el-tag
-                v-for="t in splitTags(note.tags).slice(0, 3)"
-                :key="t"
-                size="small"
-              >
-                {{ t }}
-              </el-tag>
-            </div>
-          </div>
+          <!-- v21.115：笔记条目内修改时间与标签区前台隐藏（后端 updated_at/tags 链路全保留） -->
         </div>
         <div
           v-if="isLastPinnedCard(idx)"
@@ -690,6 +675,18 @@
       :loading="listPwdLoading"
       @submit="handleListPwdSubmit"
     />
+    <!-- v2.8.1-4 移动端笔记列表右下角悬浮「+」新建按钮（批量模式或底部抽屉打开时自动隐藏） -->
+    <button
+      v-if="isMobile && !batchMode && !cardMenu.visible"
+      type="button"
+      class="nl-mobile-fab"
+      :disabled="creating"
+      title="新建笔记"
+      aria-label="新建笔记"
+      @click="createNewNote"
+    >
+      <el-icon><Plus /></el-icon>
+    </button>
   </div>
 </template>
 
@@ -699,7 +696,7 @@
 // 2026-11-03 巨型 Vue 拆分 刀6：全部逻辑抽至 composables/useNotesListView.js
 // （script 体机械搬移，零行为变化）；本文件保留模板 + scoped 样式 + 模板直接引用
 // 的图标/子组件/工具函数。历史修复点见 useNotesListView.js 内注释。
-import { Plus, Document, Search, Edit, Delete, Clock, Tickets, Download, Upload, Folder, Files, ArrowDown, Check, Setting, Lock } from '@element-plus/icons-vue'
+import { Plus, Document, Search, Edit, Delete, Tickets, Download, Upload, Folder, Files, ArrowDown, Check, Setting, Lock } from '@element-plus/icons-vue'
 import SyncInitBanner from '@/components/SyncInitBanner.vue'
 import NotePager from '@/components/NotePager.vue'
 import NoteContextMenu from '@/components/NoteContextMenu.vue'
@@ -711,7 +708,8 @@ import TagManageDialog from '@/components/TagManageDialog.vue'
 import NoteHistoryDialog from '@/components/NoteHistoryDialog.vue'
 import ShareDialog from '@/components/ShareDialog.vue'
 import NotePasswordDialog from '@/components/NotePasswordDialog.vue'
-import { stripHtml, splitTags, formatDate } from '@/utils/note'
+import MobileListMoreMenu from '@/components/MobileListMoreMenu.vue'
+import { stripHtml } from '@/utils/note'
 import { useNotesListView } from '@/composables/useNotesListView'
 import '@/styles/notes-list-view.css'
 

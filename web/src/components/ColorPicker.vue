@@ -35,6 +35,7 @@
         class="preset-swatch"
         :style="{ background: c }"
         :title="c"
+        @mousedown.prevent
         @click="applyColor(c)"
       />
     </div>
@@ -85,6 +86,7 @@
           class="recent-swatch"
           :style="{ background: c }"
           :title="c"
+          @mousedown.prevent
           @click="applyColor(c)"
         />
       </div>
@@ -96,12 +98,14 @@
         v-if="clearLabel"
         size="small"
         class="picker-clear-btn"
+        @mousedown.prevent
         @click="handleClear"
       >
         {{ clearLabel }}
       </el-button>
       <el-button
         size="small"
+        @mousedown.prevent
         @click="reset"
       >
         重置
@@ -109,6 +113,7 @@
       <el-button
         size="small"
         type="primary"
+        @mousedown.prevent
         @click="confirm"
       >
         应用

@@ -30,6 +30,10 @@ export function CheckForUpdates() {
   return window['go']['main']['LocalService']['CheckForUpdates']();
 }
 
+export function CheckRemoteSession() {
+  return window['go']['main']['LocalService']['CheckRemoteSession']();
+}
+
 export function ClearAllTrustedCerts() {
   return window['go']['main']['LocalService']['ClearAllTrustedCerts']();
 }
@@ -134,6 +138,10 @@ export function GetQuota() {
   return window['go']['main']['LocalService']['GetQuota']();
 }
 
+export function GetUserPreference(arg1) {
+  return window['go']['main']['LocalService']['GetUserPreference'](arg1);
+}
+
 export function GetVersion() {
   return window['go']['main']['LocalService']['GetVersion']();
 }
@@ -164,6 +172,10 @@ export function ListNoteShares(arg1) {
 
 export function ListNotes(arg1, arg2, arg3, arg4, arg5, arg6) {
   return window['go']['main']['LocalService']['ListNotes'](arg1, arg2, arg3, arg4, arg5, arg6);
+}
+
+export function ListSessions() {
+  return window['go']['main']['LocalService']['ListSessions']();
 }
 
 export function ListTags() {
@@ -302,6 +314,14 @@ export function RevokeNoteShare(arg1, arg2) {
   return window['go']['main']['LocalService']['RevokeNoteShare'](arg1, arg2);
 }
 
+export function RevokeOtherSessions() {
+  return window['go']['main']['LocalService']['RevokeOtherSessions']();
+}
+
+export function RevokeSession(arg1) {
+  return window['go']['main']['LocalService']['RevokeSession'](arg1);
+}
+
 export function RevokeTrustedCert(arg1) {
   return window['go']['main']['LocalService']['RevokeTrustedCert'](arg1);
 }
@@ -312,6 +332,10 @@ export function RuntimeStatus() {
 
 export function SetUnlockPIN(arg1) {
   return window['go']['main']['LocalService']['SetUnlockPIN'](arg1);
+}
+
+export function SetUserPreference(arg1, arg2) {
+  return window['go']['main']['LocalService']['SetUserPreference'](arg1, arg2);
 }
 
 export function SetupStatus() {

@@ -15,6 +15,7 @@ import { useNoteEncrypt } from '@/composables/useNoteEncrypt'
 import { useAutoSave } from '@/composables/useAutoSave'
 import { useNoteImport, importNotesNativeDesktop } from '@/composables/useNoteImport'
 import { extractNoteOutline, shouldBlockOutlineWheel } from '@/composables/useNoteOutline'
+import { hasMindmapOutline } from '@/utils/mindmapTree'
 import { useFolderStore } from '@/stores/folder'
 import { useFolderSecurityStore } from '@/stores/folderSecurity'
 import { useTagStore } from '@/stores/tag'
@@ -205,14 +206,57 @@ const sanitizedContent = computed(() => sanitizeNoteHtml(currentNote.value?.cont
 const previewSanitizedContent = computed(() => sanitizedContent.value)
 
 // 2.4.0 阅读态大纲：仅从已消毒 HTML 提取标题，点击按索引滚动到对应 h1~h3。
+// 2.8.1-6 编辑态亦支持右侧大纲展示与跳转，显隐由编辑栏大纲按钮控制并记忆偏好。
+const EDIT_OUTLINE_STORAGE_KEY = 'sn_edit_outline_open'
+function readStoredEditOutlineOpen() {
+  try {
+    return localStorage.getItem(EDIT_OUTLINE_STORAGE_KEY) === '1'
+  } catch {
+    return false
+  }
+}
+const editOutlineOpen = ref(readStoredEditOutlineOpen())
+function toggleEditOutline() {
+  editOutlineOpen.value = !editOutlineOpen.value
+  try {
+    localStorage.setItem(EDIT_OUTLINE_STORAGE_KEY, editOutlineOpen.value ? '1' : '0')
+  } catch { /* ignore */ }
+}
+
 const noteOutline = computed(() => extractNoteOutline(sanitizedContent.value))
 
 function scrollToOutlineHeading(index) {
-  const root = viewContentRef.value
+  if (editMode.value && !previewMode.value) {
+    editorRef.value?.scrollToHeading?.(index, 'h1, h2, h3', false)
+    return
+  }
+  const root = editMode.value && previewMode.value ? notePreviewContentRef.value : viewContentRef.value
   if (!root) return
   const headings = root.querySelectorAll('h1, h2, h3')
   const target = headings[index]
   if (target) target.scrollIntoView({ behavior: 'smooth', block: 'start' })
+}
+
+// 2.8.1 思维导图节点右键/定位跳转到文档对应标题（支持 h1~h6，根节点 -1 回到顶部，并短暂高亮提示）
+function scrollToMindmapHeading(index) {
+  if (editMode.value && !previewMode.value) {
+    editorRef.value?.scrollToHeading?.(index, 'h1, h2, h3, h4, h5, h6', true)
+    return
+  }
+  const root = editMode.value && previewMode.value ? notePreviewContentRef.value : viewContentRef.value
+  if (!root) return
+  if (typeof index !== 'number' || index < 0) {
+    root.scrollTo({ top: 0, behavior: 'smooth' })
+    return
+  }
+  const headings = root.querySelectorAll('h1, h2, h3, h4, h5, h6')
+  const target = headings[index]
+  if (!target) return
+  target.scrollIntoView({ behavior: 'smooth', block: 'start' })
+  target.classList.remove('sn-heading-jump-flash')
+  void target.offsetWidth
+  target.classList.add('sn-heading-jump-flash')
+  setTimeout(() => target.classList.remove('sn-heading-jump-flash'), 1600)
 }
 
 // 2.6.3 阅读态双滚动：大纲滚动条滚动时显示，停止 3 秒后隐藏。
@@ -272,6 +316,16 @@ function handleGlobalFindKeydown(e) {
 
 // ---- 2.5.0 版本历史 ----
 const historyDialogVisible = ref(false)
+const mindmapDialogVisible = ref(false)
+function openMindmapDialog() {
+  if (!currentNote.value || isEncryptedLocked.value) return
+  if (editMode.value && !previewMode.value) ensureFreshContent()
+  if (!hasMindmapOutline(sanitizedContent.value)) {
+    message.info('当前笔记暂无大纲标题', '添加标题（H1–H3）后即可生成思维导图')
+    return
+  }
+  mindmapDialogVisible.value = true
+}
 // ---- 2.6.0 分享链接 ----
 const shareDialogVisible = ref(false)
 
@@ -437,6 +491,23 @@ async function selectNote(note) {
   if (isMobile.value) sidebarOpen.value = false
   clearSaveState()
   await checkDraft(note)
+  maybeAutoPromptDecrypt()
+}
+
+function maybeAutoPromptDecrypt() {
+  if (currentNote.value?.is_encrypted && !encryptUnlocked.value && !pwdDialogVisible.value) {
+    showPasswordDialog('view')
+  }
+}
+
+function handlePwdDialogCancel() {
+  if (pwdDialogMode.value === 'view' && isEncryptedLocked.value && isMobile.value) {
+    if (window.history.length > 1) {
+      router.back()
+    } else {
+      router.replace('/notes-list')
+    }
+  }
 }
 
 function enterEditMode() { editMode.value = true; previewMode.value = false }
@@ -522,6 +593,7 @@ function handleViewAction(cmd) {
   else if (cmd === 'pin') togglePinNote(currentNote.value)
   else if (cmd === 'move' || cmd === 'copy') openFolderPicker(cmd)
   else if (cmd === 'history') historyDialogVisible.value = true
+  else if (cmd === 'mindmap') openMindmapDialog()
   else if (cmd === 'share') shareDialogVisible.value = true
   else if (cmd === 'delete') confirmRemoveNote()
   else if (cmd === 'download') {
@@ -880,6 +952,7 @@ onMounted(async () => {
   if (noteId && currentNote.value && String(currentNote.value.id) === String(noteId)) {
     resetBaseline(currentNote.value)
     await checkDraft(currentNote.value)
+    maybeAutoPromptDecrypt()
   }
   // v21.118 评审修复（问题①）：暗色下按 WCAG 4.5:1 保色相提亮低对比文字（仅显示层，不改存储/导出）
   await nextTick()
@@ -943,6 +1016,7 @@ watch(() => route.query.note_id, async (newId) => {
   if (currentNote.value && String(currentNote.value.id) === String(newId)) {
     resetBaseline(currentNote.value)
     await checkDraft(currentNote.value)
+    maybeAutoPromptDecrypt()
   }
 })
 
@@ -1068,8 +1142,9 @@ watch([editMode, previewMode], () => {
     saveStatus, markDirty, saveBeforeSwitch, checkDraft, clearDraft, clearSaveState, saveConflict,
     syncBaselineContent, resetBaseline, handleKeydown, handleBeforeUnload, cleanupTimers,
     fileInput, sanitizedContent, previewSanitizedContent,
-    noteOutline, scrollToOutlineHeading, outlineScrolling, onOutlineScroll, onOutlineWheel,
+    noteOutline, editOutlineOpen, toggleEditOutline, scrollToOutlineHeading, scrollToMindmapHeading, outlineScrolling, onOutlineScroll, onOutlineWheel,
     historyDialogVisible, onHistoryRestored,
+    mindmapDialogVisible, openMindmapDialog,
     shareDialogVisible,
     tagDialogVisible, tagSaving, openTagDialog, handleTagDialogConfirm,
     viewContentRef, notePreviewContentRef, viewSearchOpen, viewSearchBarRef, viewSearchTargetEl, closeViewSearch, noteHighlight, notePreviewText,
@@ -1078,6 +1153,6 @@ watch([editMode, previewMode], () => {
     noteCtx, noteCtxUnlocked, openNoteContextMenu, toggleViewMoreMenu, closeNoteContextMenu, handleNoteContextCommand,
     isLastPinnedIndex, isPinnedToggleAfterIndex, onNoteItemMouseDown, activeFolderBreadcrumb,
     folderPickerVisible, folderPickerTitle, folderPickerLoading, handleFolderPick,
-    confirmRemoveNote, handlePwdSubmit, loadAllNotes, notesRootRef
+    confirmRemoveNote, handlePwdSubmit, handlePwdDialogCancel, loadAllNotes, notesRootRef
   }
 }

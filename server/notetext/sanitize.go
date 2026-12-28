@@ -37,6 +37,7 @@ var (
 	colwidthAttrRe          = regexp.MustCompile(`^\d{1,5}(,\d{1,5})*$`)
 	plainNumberAttrRe       = regexp.MustCompile(`^\d{1,5}$`)
 	tableSpanAttrRe         = regexp.MustCompile(`^[1-9]\d?$`)
+	tableWidthStyleRe       = regexp.MustCompile(`^(?:100|[1-9]\d?)(?:\.\d{1,2})?%$`)
 	lineHeightStyleRe       = regexp.MustCompile(`^(?:[12](?:\.\d{1,2})?|3(?:\.0{1,2})?)$`)
 	attachmentTypeAttrRe    = regexp.MustCompile(`^attachment$`)
 	attachmentSrcAttrRe     = regexp.MustCompile(`^/uploads/[0-9a-fA-F-]{36}\.(?:jpg|jpeg|png|apng|gif|webp|pdf|doc|docx|xls|xlsx|ppt|pptx|txt|md|csv|json|xml|yaml|yml|log|zip|7z|rar|mp3|wav|m4a|mp4|mov|webm)$`)
@@ -76,6 +77,8 @@ func BuildContentPolicy(allowExternalImg bool) *bluemonday.Policy {
 	// 无属性开标签另设 allowNoAttrs 门，须显式 AllowNoAttrs，否则被剥壳。col 恒带 style
 	// 走有属性分支，AllowNoAttrs 为防御（无属性时丢列宽声明但结构保留）。
 	p.AllowStyles("width", "min-width").OnElements("col")
+	// v2.8.1-2：放行 table 整体百分比宽度（如 style="width: 35%" / "75%"），确保新建默认宽与自定义调宽落库不丢失
+	p.AllowStyles("width").Matching(tableWidthStyleRe).OnElements("table")
 	p.AllowNoAttrs().OnElements("colgroup", "col")
 
 	// v2.2.2 R2（用户实测：拖宽保存成功、重新编辑却回到初始宽度）：列宽持久化第二通道——
@@ -141,7 +144,8 @@ func BuildContentPolicy(allowExternalImg bool) *bluemonday.Policy {
 	// 仍由 bluemonday CSS 解析剥除，无注入面。
 	p.AllowStyles("position", "width", "height", "padding", "margin", "overflow",
 		"clip", "clip-path", "white-space", "border").OnElements("span")
-	p.AllowStyles("background-color").OnElements("mark")
+	// v2.8.1-2：放行表格单元格 th/td 背景色填充（与 mark 高亮同口径，CSS 值由 bluemonday 安全解析）
+	p.AllowStyles("background-color").OnElements("mark", "td", "th")
 	p.AllowStyles("text-align").OnElements("p", "h1", "h2", "h3", "h4", "h5", "h6", "li")
 	p.AllowStyles("margin-left").OnElements("p")
 	p.AllowStyles("line-height").Matching(lineHeightStyleRe).OnElements("p", "h1", "h2", "h3", "h4", "h5", "h6", "li", "blockquote", "td", "th")

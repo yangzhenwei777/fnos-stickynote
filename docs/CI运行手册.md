@@ -64,7 +64,7 @@ python scripts/ci_preflight.py --public-root <public-repo>
 - 发布前检查：
   ```bash
   python scripts/ci_preflight.py --quick
-  python scripts/release_publish.py --dry-run --repo <owner>/<repo> --tag v2.7.6 --assets <file>...
+  python scripts/release_publish.py --dry-run --repo <owner>/<repo> --tag v<ver> --assets <file>...
   ```
 - Release 资产名使用 ASCII，避免 GitHub API 对非 ASCII 名称做归一。
 - Docker 正式 tag 发布前，同 commit 必须有成功 CI。

@@ -7,6 +7,10 @@ import { inspectHtmlImages, MIME_TO_EXT } from '@/utils/imageDetect'
 import { uploadAndInsertImageFiles, pasteHtmlWithEmbeddedImages } from './imageUpload'
 import { isMarkdownPaste, mdToHtml } from './pasteMarkdown'
 import {
+  isTableBackgroundSelection,
+  applyTableCellBackground
+} from './tableOps'
+import {
   hasMultiSelection,
   extractMultiSelectionText,
   applyMultiToggleMark,
@@ -296,7 +300,10 @@ export function useEditorContextMenu (editor, onOpenSearch) {
         return
       case 'clearFormat':
         if (hasMultiSelection(ed.state) && applyMultiClearFormat(ed)) return
-        ed.chain().focus().unsetAllMarks().clearNodes().run()
+        if (isTableBackgroundSelection(ed)) {
+          applyTableCellBackground(ed, null)
+        }
+        ed.chain().unsetAllMarks().clearNodes().focus().run()
         return
       case 'search':
         if (typeof onOpenSearch === 'function') onOpenSearch()

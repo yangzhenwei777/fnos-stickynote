@@ -7,6 +7,7 @@ import { useAuthStore } from '@/stores/auth'
 import { useFolderStore } from '@/stores/folder'
 import { useFolderSecurityStore } from '@/stores/folderSecurity'
 import { useTagStore } from '@/stores/tag'
+import { useWindowLockStore } from '@/stores/windowLock'
 import { useTheme } from '@/composables/useTheme'
 import { noteDragState, registerFolderGroupExpander, unregisterFolderGroupExpander } from '@/composables/useNoteDragMove'
 import { message } from '@/utils/message'
@@ -21,6 +22,7 @@ export function useAppSidebar() {
   const folderStore = useFolderStore()
   const folderSecurity = useFolderSecurityStore()
   const tagStore = useTagStore()
+  const windowLock = useWindowLockStore()
   const { isDark, toggleTheme } = useTheme()
   const config = useConfigStore() // F-6：侧栏 LOGO 文字读取全局 siteTitle，随高级设置即时更新
   const appIconUrl = withBase('/icon-192.png') // 2.6.4：侧栏 LOGO 用应用图标
@@ -209,6 +211,7 @@ export function useAppSidebar() {
   // ---- 用户菜单 ----
   async function handleUserCmd(cmd) {
     if (cmd === 'profile') router.push('/profile')
+    else if (cmd === 'lock-window') windowLock.requestLock()
     else if (cmd === 'about') await showAbout()
     else if (cmd === 'admin-users') router.push('/admin-users')
     else if (cmd === 'admin-configs') router.push('/admin-limits')
@@ -223,6 +226,7 @@ export function useAppSidebar() {
         type: 'info'
       })
       if (!ok) return
+      windowLock.clearLockState()
       await auth.logout()
       window.location.replace(withBase('/login'))
     }

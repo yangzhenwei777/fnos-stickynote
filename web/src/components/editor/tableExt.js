@@ -125,7 +125,23 @@ export function parseCellColWidth (element) {
   return hasExplicit ? widths : null
 }
 
-/** 在节点基础上覆写 colwidth 解析器（保留父级其余属性定义） */
+const DANGEROUS_BG_RE = /(?:url\s*\(|expression\s*\(|javascript:|;)/i
+
+/**
+ * 规范化表格单元格背景色（允许标准 hex / rgb / rgba / hsl 值，拒绝空值或危险声明）。
+ * @param {string|null|undefined} raw
+ * @returns {string|null}
+ */
+export function normalizeCellBgColor (raw) {
+  if (typeof raw !== 'string') return null
+  const val = raw.trim()
+  if (!val || val === 'transparent' || val === 'none' || val === 'inherit' || DANGEROUS_BG_RE.test(val)) {
+    return null
+  }
+  return val
+}
+
+/** 在节点基础上覆写 colwidth 解析器并扩展 backgroundColor（v2.8.1 表格背景色填充） */
 function withColWidthParser (Base) {
   return Base.extend({
     addAttributes () {
@@ -134,6 +150,14 @@ function withColWidthParser (Base) {
         colwidth: {
           default: null,
           parseHTML: parseCellColWidth
+        },
+        backgroundColor: {
+          default: null,
+          parseHTML: (element) => normalizeCellBgColor(element?.style?.backgroundColor || element?.getAttribute?.('data-bg-color')),
+          renderHTML: (attrs) => {
+            const bg = normalizeCellBgColor(attrs?.backgroundColor)
+            return bg ? { style: `background-color: ${bg}` } : {}
+          }
         }
       }
     }

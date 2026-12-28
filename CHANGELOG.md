@@ -2,6 +2,21 @@
 
 > License note: relicensed from MIT to AGPL-3.0-or-later since 2026-11-06 (`v2.6.4` onward). Releases up to and including `v2.6.3` remain available under the MIT License.
 
+## 2.8.1
+
+### 新增功能
+- **笔记大纲思维导图只读预览**：根据笔记大纲一键生成思维导图，支持 4 种结构切换、全屏预览、节点拖拽自由调宽（云同步记忆）、分支/正文折叠、画布缩放拖拽及节点右键跳转定位。
+- **笔记预览与编辑全态大纲**：预览态右侧大纲支持「收起 / 展开」（收起后「展开」按钮原地悬浮且不占列宽、不随正文滚动）；编辑栏新增「大纲」开关，编辑态实时展示大纲并可一键调起思维导图。
+- **窗口锁定**：个人中心菜单新增「锁定窗口」入口并支持独立本地锁定密码，刷新页面仍保持锁定；忘记密码内置二级确认视图，一键安全退出并重置。
+- **个人中心「设备管理」（Web + 桌面端）**：查看账号下全部已登录设备的在线/离线状态，支持单独强制下线或一键下线其他设备（在线设备立即退出，离线设备首次连服立即切换为离线未登录状态且不同步任何数据）。
+- **表格整体宽度调节与单元格背景填充**：支持拖拽右边缘把手或右键档位调宽，禁用表格及表内文字拖拽防误操作，支持复用背景颜色控件填充/清除单个及框选多个单元格背景色。
+
+### 修复与优化
+- **修复多设备退出登录联动问题**：退出登录改为仅退出当前设备，不再误踢其他已登录设备或导致桌面端停止同步。
+- **修复表格调宽与移动端搜索显示问题**：修复先调表格整体宽度再调中间列宽闪变铺满的问题，以及移动端短词搜索提示被首条卡片遮挡的问题。
+- **优化分享页阅读体验**：默认 1040px 黄金阅读宽，桌面大屏支持右下角一键切换 1040px / 1280px，右侧新增可收起大纲与思维导图只读预览，统一表格与窄屏样式。
+- **优化加密笔记查看、新建表格默认宽度、移动端笔记列表与个人中心菜单布局**：加密笔记点击自动弹密码框（PC 取消关窗、移动端取消返列表）；新建表格按列数自动分配宽度（2→35% / 3→50% / 4→75% / 5+→100%）；移动端新增右下角悬浮新建按钮与右上角更多菜单、返回列表自动定位；个人中心菜单调整为用量-我的分享-密码修改-安全问题-窗口锁定-两步验证-设备管理并默认进入「用量」。
+
 ## 2.8.0
 
 ### 新增功能
@@ -29,14 +44,14 @@
 - Sidebar & divider visual polish: bolded level-1 folder names and "我的笔记" (`font-weight: 600`) for clearer hierarchy; replaced the flat 5px exposed gap next to column resizers with a subtle 10px primary-blue gradient shadow (paired for light and dark themes).
 - History preview table fix: added missing borders, cell padding and rich-text block styles (headings, lists, blockquotes, code, tables, images) to `NoteHistoryDialog.vue` so table columns no longer run together in version previews.
 - Docs & showcase refresh: reorganized Chinese/English READMEs, updated the fnOS package description and refreshed website/README demo screenshots to showcase 3-level folders, tags, pinning, linear lock icons and the fixed history preview table.
-- No breaking schema changes, no new runtime dependencies. Current baseline remains `2.7.6` (regular release).
+- No breaking schema changes, no new runtime dependencies. Baseline at the time remained `2.7.6` (regular release).
 
 ## 2.7.6
 
 - Public IPv6 listener disabled by default (`listen_ipv6=false`): the server now binds IPv4 (`tcp4 0.0.0.0:<port>`) plus the fnOS gateway unix socket (`app.sock`) by default, eliminating accidental public IPv6 port exposure on NAS devices while keeping fnOS App / FN Connect / LAN IPv4 access unaffected.
 - Hot-toggle IPv6 listener with explicit risk confirmation: administrators can enable or disable `listen_ipv6` anytime under **System Config → All Configs** (`/admin-configs`) without restarting the app; the IPv6 listener runs independently with `IPV6_V6ONLY=1` so toggling never interrupts IPv4 traffic, and enabling requires acknowledging an explicit security risk warning.
 - Container healthcheck alignment: updated `Dockerfile` and `build-docker.sh` `HEALTHCHECK` URLs to `http://127.0.0.1:13389/api/health` for deterministic IPv4 loopback probing.
-- Established as the current baseline release (`2.7.6`, 2026-12-23; previous baseline `2.7.4` read-only); no breaking schema changes, no new runtime dependencies.
+- Established as the baseline release at the time (`2.7.6`, 2026-12-23; now previous baseline read-only); no breaking schema changes, no new runtime dependencies.
 
 ## 2.7.5
 

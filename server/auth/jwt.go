@@ -38,16 +38,23 @@ type Claims struct {
 	// 轮转时继承——修复旧实现以「剩余 TTL>3.5 天」猜测 remember 的缺陷
 	// （不勾选记住我的会话 refresh 一次即被升级为 30 天持久 cookie，复选框形同虚设）。
 	Remember bool `json:"rm,omitempty"`
+	// SessionID v2.8.1-10：绑定登录会话族（family_id），用于单设备退出与精准下线。
+	SessionID string `json:"sid,omitempty"`
 	jwt.RegisteredClaims
 }
 
 func GenerateAccessToken(userID int64, username, role string, version int64) (string, error) {
+	return GenerateAccessTokenWithSession(userID, username, role, version, "")
+}
+
+func GenerateAccessTokenWithSession(userID int64, username, role string, version int64, sessionID string) (string, error) {
 	claims := Claims{
 		UserID:       userID,
 		Username:     username,
 		Role:         role,
 		Type:         "access",
 		TokenVersion: version,
+		SessionID:    sessionID,
 		RegisteredClaims: jwt.RegisteredClaims{
 			ExpiresAt: jwt.NewNumericDate(time.Now().Add(AccessTokenTTL)),
 			IssuedAt:  jwt.NewNumericDate(time.Now()),
@@ -70,6 +77,10 @@ func GenerateAccessToken(userID int64, username, role string, version int64) (st
 //
 // remember（v21.108 P1-9）：登录时的「记住我」选择，编入 token 供轮转继承。
 func GenerateRefreshToken(userID int64, version int64, ttl time.Duration, remember bool) (token string, jti string, err error) {
+	return GenerateRefreshTokenWithSession(userID, version, ttl, remember, "")
+}
+
+func GenerateRefreshTokenWithSession(userID int64, version int64, ttl time.Duration, remember bool, sessionID string) (token string, jti string, err error) {
 	buf := make([]byte, 16)
 	if _, err := rand.Read(buf); err != nil {
 		return "", "", err
@@ -80,6 +91,7 @@ func GenerateRefreshToken(userID int64, version int64, ttl time.Duration, rememb
 		Type:         "refresh",
 		TokenVersion: version,
 		Remember:     remember,
+		SessionID:    sessionID,
 		RegisteredClaims: jwt.RegisteredClaims{
 			ID:        jti,
 			ExpiresAt: jwt.NewNumericDate(time.Now().Add(ttl)),

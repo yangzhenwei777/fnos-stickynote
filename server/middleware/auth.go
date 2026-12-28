@@ -45,10 +45,25 @@ func RequireAuth() gin.HandlerFunc {
 			return
 		}
 
+		// v2.8.1-10：单设备会话校验——被下线或已登出的设备会话立即 401（Access + Refresh 同步作废）
+		if claims.SessionID != "" {
+			active, serr := model.IsSessionActive(claims.SessionID, claims.UserID)
+			if serr != nil || !active {
+				c.JSON(http.StatusUnauthorized, gin.H{
+					"error": "当前设备已下线，请重新登录",
+					"code":  "SESSION_REVOKED",
+				})
+				c.Abort()
+				return
+			}
+			model.TouchUserSessionActivity(claims.SessionID, c.ClientIP())
+		}
+
 		c.Set("userID", claims.UserID)
 		c.Set("username", claims.Username)
 		c.Set("role", user.Role)
 		c.Set("tokenVersion", claims.TokenVersion)
+		c.Set("sessionID", claims.SessionID)
 		c.Next()
 	}
 }

@@ -145,6 +145,16 @@ describe('applyLiveColumnPreview — 拖动中实时百分比', () => {
     expect(t.querySelector('col').style.minWidth).toBe('')
   })
 
+  it('已调整表格整体宽度（如 50%）时：拖动中间列宽保持 50%，不闪变为 100%', () => {
+    const t = tableDom()
+    expect(applyLiveColumnPreview(t, [200, 100, 100], 400, 50)).toBe(true)
+    expect(t.style.width).toBe('50%')
+    expect(t.style.maxWidth).toBe('100%')
+    expect(t.style.tableLayout).toBe('fixed')
+    expect(Array.from(t.querySelectorAll('colgroup > col')).map((c) => c.style.width))
+      .toEqual(['50%', '25%', '25%'])
+  })
+
   it('列数不一致 / 非法参数 → false 且不改 DOM', () => {
     const t = tableDom()
     const before = t.innerHTML

@@ -176,8 +176,9 @@ api.interceptors.response.use(
   res => res,
   async err => {
     const status = err.response?.status
+    const errCode = err.response?.data?.code || ''
     const url = err.config?.url || ''
-    const skipRefresh = NO_REFRESH_PATHS.some(p => url.includes(p))
+    const skipRefresh = NO_REFRESH_PATHS.some(p => url.includes(p)) || errCode === 'SESSION_REVOKED'
 
     // ⭐ v21.218：**桌面端不参与 refresh 流程**。
 //

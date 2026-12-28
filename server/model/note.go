@@ -27,6 +27,7 @@ type Note struct {
 	FolderID            *int64     `json:"folder_id"`           // v21.86：所属文件夹（null = 默认"我的笔记"）
 	IsPinned            bool       `json:"is_pinned"`           // v2.7.1：是否置顶
 	PinnedAt            *time.Time `json:"pinned_at,omitempty"` // v2.7.1：置顶时间（多条置顶按倒序）
+	SyncID              string     `json:"sync_id,omitempty"`   // v2.8.1-8：跨端唯一笔记标识（用于思维导图节点宽度等跨端偏好对齐）
 }
 
 type NoteListResponse struct {
@@ -90,9 +91,9 @@ func GetNote(id, userID int64) (*Note, error) {
 	var isPinned int
 	var pinnedAt sql.NullTime
 	err := database.DB.QueryRow(
-		"SELECT id, user_id, title, content, tags, is_encrypted, encrypt_password_hash, encrypted_content, created_at, updated_at, version, folder_id, COALESCE(is_pinned, 0), pinned_at FROM notes WHERE id = ? AND user_id = ? AND deleted_at IS NULL",
+		"SELECT id, user_id, title, content, tags, is_encrypted, encrypt_password_hash, encrypted_content, created_at, updated_at, version, folder_id, COALESCE(is_pinned, 0), pinned_at, COALESCE(sync_id, '') FROM notes WHERE id = ? AND user_id = ? AND deleted_at IS NULL",
 		id, userID,
-	).Scan(&note.ID, &note.UserID, &note.Title, &note.Content, &note.Tags, &note.IsEncrypted, &note.EncryptPasswordHash, &note.EncryptedContent, &note.CreatedAt, &note.UpdatedAt, &note.Version, &note.FolderID, &isPinned, &pinnedAt)
+	).Scan(&note.ID, &note.UserID, &note.Title, &note.Content, &note.Tags, &note.IsEncrypted, &note.EncryptPasswordHash, &note.EncryptedContent, &note.CreatedAt, &note.UpdatedAt, &note.Version, &note.FolderID, &isPinned, &pinnedAt, &note.SyncID)
 	if err != nil {
 		return nil, err
 	}
@@ -256,7 +257,7 @@ func ListNotes(userID int64, page, pageSize int, search, tag, sortBy string, fol
 		queryArgs = append([]interface{}{}, args...)
 		queryArgs = append(queryArgs, ftsMatchQ, pageSize, offset)
 		rows, err = database.DB.Query(
-			"SELECT notes.id, notes.user_id, notes.title, notes.content, notes.tags, notes.is_encrypted, notes.encrypt_password_hash, notes.encrypted_content, notes.created_at, notes.updated_at, notes.version, notes.folder_id, COALESCE(notes.is_pinned, 0), notes.pinned_at, "+
+			"SELECT notes.id, notes.user_id, notes.title, notes.content, notes.tags, notes.is_encrypted, notes.encrypt_password_hash, notes.encrypted_content, notes.created_at, notes.updated_at, notes.version, notes.folder_id, COALESCE(notes.is_pinned, 0), notes.pinned_at, COALESCE(notes.sync_id, ''), "+
 				"snippet(notes_fts, 1, '<mark>', '</mark>', '…', 16) as highlight "+
 				"FROM notes JOIN notes_fts ON notes_fts.rowid = notes.id "+
 				strings.Replace(conditions, "WHERE", "WHERE notes.", 1)+
@@ -265,7 +266,7 @@ func ListNotes(userID int64, page, pageSize int, search, tag, sortBy string, fol
 		)
 	} else {
 		rows, err = database.DB.Query(
-			"SELECT id, user_id, title, content, tags, is_encrypted, encrypt_password_hash, encrypted_content, created_at, updated_at, version, folder_id, COALESCE(is_pinned, 0), pinned_at FROM notes "+conditions+" "+orderClause+" LIMIT ? OFFSET ?",
+			"SELECT id, user_id, title, content, tags, is_encrypted, encrypt_password_hash, encrypted_content, created_at, updated_at, version, folder_id, COALESCE(is_pinned, 0), pinned_at, COALESCE(sync_id, '') FROM notes "+conditions+" "+orderClause+" LIMIT ? OFFSET ?",
 			queryArgs...,
 		)
 	}
@@ -281,12 +282,12 @@ func ListNotes(userID int64, page, pageSize int, search, tag, sortBy string, fol
 		var pinnedAt sql.NullTime
 		if useFTS {
 			var hl sql.NullString
-			if err := rows.Scan(&n.ID, &n.UserID, &n.Title, &n.Content, &n.Tags, &n.IsEncrypted, &n.EncryptPasswordHash, &n.EncryptedContent, &n.CreatedAt, &n.UpdatedAt, &n.Version, &n.FolderID, &isPinned, &pinnedAt, &hl); err != nil {
+			if err := rows.Scan(&n.ID, &n.UserID, &n.Title, &n.Content, &n.Tags, &n.IsEncrypted, &n.EncryptPasswordHash, &n.EncryptedContent, &n.CreatedAt, &n.UpdatedAt, &n.Version, &n.FolderID, &isPinned, &pinnedAt, &n.SyncID, &hl); err != nil {
 				return nil, err
 			}
 			n.Highlight = hl.String
 		} else {
-			if err := rows.Scan(&n.ID, &n.UserID, &n.Title, &n.Content, &n.Tags, &n.IsEncrypted, &n.EncryptPasswordHash, &n.EncryptedContent, &n.CreatedAt, &n.UpdatedAt, &n.Version, &n.FolderID, &isPinned, &pinnedAt); err != nil {
+			if err := rows.Scan(&n.ID, &n.UserID, &n.Title, &n.Content, &n.Tags, &n.IsEncrypted, &n.EncryptPasswordHash, &n.EncryptedContent, &n.CreatedAt, &n.UpdatedAt, &n.Version, &n.FolderID, &isPinned, &pinnedAt, &n.SyncID); err != nil {
 				return nil, err
 			}
 		}

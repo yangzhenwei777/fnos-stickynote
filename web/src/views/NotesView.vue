@@ -357,28 +357,15 @@
               @change="onPreviewCheckboxToggle"
               v-html="sanitizedContent"
             />
-            <aside
+            <NoteOutlineAside
               v-if="!isMobile && noteOutline.length >= 2"
-              class="note-outline"
-              :class="{ 'is-scrolling': outlineScrolling }"
-              aria-label="文章大纲"
+              :items="noteOutline"
+              :scrolling="outlineScrolling"
               @wheel="onOutlineWheel"
-              @scroll.passive="onOutlineScroll"
-            >
-              <div class="note-outline-title">
-                大纲
-              </div>
-              <button
-                v-for="(item, i) in noteOutline"
-                :key="i"
-                type="button"
-                class="note-outline-item"
-                :class="'level-' + item.level"
-                @click="scrollToOutlineHeading(i)"
-              >
-                {{ item.text }}
-              </button>
-            </aside>
+              @scroll="onOutlineScroll"
+              @select="scrollToOutlineHeading"
+              @open-mindmap="openMindmapDialog"
+            />
           </div>
         </div>
 
@@ -393,6 +380,7 @@
           :loading="pwdLoading"
           :is-mobile="isMobile"
           @submit="handlePwdSubmit"
+          @cancel="handlePwdDialogCancel"
         />
 
         <!-- Edit Mode -->
@@ -486,9 +474,26 @@
               v-show="!previewMode"
               ref="editorRef"
               v-model="currentNote.content"
+              :show-outline-btn="!isMobile"
+              :outline-open="editOutlineOpen"
               @ready="syncBaselineContent"
               @update:model-value="markDirty"
-            />
+              @toggle-outline="toggleEditOutline"
+            >
+              <template #outline>
+                <NoteOutlineAside
+                  v-if="!isMobile && editOutlineOpen"
+                  :items="noteOutline"
+                  :scrolling="outlineScrolling"
+                  :collapsible="false"
+                  empty-text="暂无大纲标题，添加 H1–H3 标题后将自动生成大纲"
+                  @wheel="onOutlineWheel"
+                  @scroll="onOutlineScroll"
+                  @select="scrollToOutlineHeading"
+                  @open-mindmap="openMindmapDialog"
+                />
+              </template>
+            </TiptapEditor>
             <div
               v-if="previewMode"
               ref="notePreviewContentRef"
@@ -651,6 +656,15 @@
     @close="closeNoteContextMenu"
     @command="handleNoteContextCommand"
   />
+  <!-- 2.8.1 大纲思维导图只读预览（4 种结构切换 + 分支/文字折叠展开 + 全屏 + 右键定位） -->
+  <NoteMindmapDialog
+    v-model="mindmapDialogVisible"
+    :note-id="currentNote?.id || ''"
+    :note-sync-id="currentNote?.sync_id || ''"
+    :note-title="currentNote?.title || ''"
+    :note-html="sanitizedContent"
+    @locate="scrollToMindmapHeading"
+  />
   <!-- 2.7.8-2 当前笔记附件列表、异步上传队列与纯前端只读预览中心 -->
   <NoteAttachmentsDialog
     v-model="attachmentsDialogVisible"
@@ -709,6 +723,8 @@ import NoteContextMenu from '@/components/NoteContextMenu.vue'
 import ViewSearchBar from '@/components/ViewSearchBar.vue'
 import NoteSizeBadge from '@/components/NoteSizeBadge.vue'
 import NoteAttachmentsDialog from '@/components/attachments/NoteAttachmentsDialog.vue'
+import NoteOutlineAside from '@/components/NoteOutlineAside.vue'
+import NoteMindmapDialog from '@/components/NoteMindmapDialog.vue'
 import AttachmentUploadQueue from '@/components/attachments/AttachmentUploadQueue.vue'
 import { useNotesView } from '@/composables/useNotesView'
 import { useNoteAttachments } from '@/composables/useNoteAttachments'
@@ -746,7 +762,7 @@ const {
   pwdPlaceholder, pwdInput, pwdConfirm, pwdLoading,
   saveStatus, markDirty, syncBaselineContent,
   sanitizedContent, previewSanitizedContent,
-  noteOutline, scrollToOutlineHeading, outlineScrolling, onOutlineScroll, onOutlineWheel,
+  noteOutline, editOutlineOpen, toggleEditOutline, scrollToOutlineHeading, scrollToMindmapHeading, outlineScrolling, onOutlineScroll, onOutlineWheel,
   viewContentRef, notePreviewContentRef, viewSearchOpen, viewSearchBarRef, viewSearchTargetEl, closeViewSearch, noteHighlight, notePreviewText,
   createNewNote, fileInput, triggerImport, handleImportFile, selectNote, enterEditMode, togglePreview, quickEditNote,
   showPasswordDialog,
@@ -754,9 +770,10 @@ const {
   isLastPinnedIndex, isPinnedToggleAfterIndex, onNoteItemMouseDown, activeFolderBreadcrumb,
   folderPickerVisible, folderPickerTitle, folderPickerLoading, handleFolderPick,
   historyDialogVisible, onHistoryRestored,
+  mindmapDialogVisible, openMindmapDialog,
   shareDialogVisible,
   tagDialogVisible, tagSaving, openTagDialog, handleTagDialogConfirm,
-  handlePwdSubmit, loadAllNotes, notesRootRef
+  handlePwdSubmit, handlePwdDialogCancel, loadAllNotes, notesRootRef
 } = useNotesView()
 
 const {

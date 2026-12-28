@@ -1,5 +1,6 @@
 import { TextSelection } from '@tiptap/pm/state'
 import { TableMap } from '@tiptap/pm/tables'
+import { normalizeTableWidth, minTableWidthForCols, TABLE_WIDTH_MAX } from './tablePctView'
 
 function isCellSelection (sel) {
   return Boolean(sel && sel.$anchorCell && sel.$headCell && typeof sel.forEachCell === 'function')
@@ -125,8 +126,33 @@ export function getTableCellContext (state) {
     canMoveRowUp,
     canMoveRowDown,
     canMoveColLeft,
-    canMoveColRight
+    canMoveColRight,
+    tableWidth: normalizeTableWidth(tableNode.attrs?.tableWidth) || TABLE_WIDTH_MAX,
+    minTableWidth: minTableWidthForCols(colCount)
   }
+}
+
+/**
+ * 设置当前所在表格的整体宽度百分比（25~100；100 时存为 null 兼容存量）。
+ * @param {object} editor
+ * @param {number} pct
+ * @returns {boolean}
+ */
+export function setTableWidth (editor, pct) {
+  if (!editor) return false
+  const ctx = getTableCellContext(editor.state)
+  if (!ctx) return false
+  const minW = minTableWidthForCols(ctx.colCount)
+  const clamped = Math.round(Math.max(minW, Math.min(TABLE_WIDTH_MAX, Number(pct) || TABLE_WIDTH_MAX)))
+  const nextAttr = clamped >= TABLE_WIDTH_MAX ? null : clamped
+  if ((ctx.tableNode.attrs?.tableWidth ?? null) === nextAttr) return true
+  const tr = editor.state.tr.setNodeMarkup(ctx.tablePos, undefined, {
+    ...ctx.tableNode.attrs,
+    tableWidth: nextAttr
+  })
+  editor.view.dispatch(tr)
+  editor.view.focus()
+  return true
 }
 
 /**
@@ -279,4 +305,98 @@ export function resolveHoveredCellGrid (cellEl) {
     rowIndex,
     colIndex
   }
+}
+
+function findAncestorCell ($pos) {
+  if (!$pos) return null
+  for (let d = $pos.depth; d > 0; d -= 1) {
+    const node = $pos.node(d)
+    if (node.type.name === 'tableCell' || node.type.name === 'tableHeader') {
+      return { node, pos: $pos.before(d) }
+    }
+  }
+  return null
+}
+
+/**
+ * 收集当前选区覆盖的所有表格单元格（支持 CellSelection、跨单表/多表 TextSelection、NodeSelection 与表内折叠光标）。
+ * @param {object} state ProseMirror EditorState
+ * @returns {Map<number, object>}
+ */
+export function collectSelectedTableCells (state) {
+  const cells = new Map()
+  const sel = state?.selection
+  if (!sel || !state?.doc) return cells
+
+  if (sel.$anchorCell && sel.$headCell && typeof sel.forEachCell === 'function') {
+    sel.forEachCell((node, pos) => {
+      if (node.type.name === 'tableCell' || node.type.name === 'tableHeader') {
+        cells.set(pos, node)
+      }
+    })
+    return cells
+  }
+
+  if (sel.empty) {
+    const hit = findAncestorCell(sel.$from)
+    if (hit) cells.set(hit.pos, hit.node)
+    return cells
+  }
+
+  const fromCell = findAncestorCell(sel.$from)
+  const toCell = findAncestorCell(sel.$to)
+  if (fromCell) cells.set(fromCell.pos, fromCell.node)
+  if (toCell) cells.set(toCell.pos, toCell.node)
+
+  state.doc.nodesBetween(sel.from, sel.to, (node, pos) => {
+    if (node.type.name === 'tableCell' || node.type.name === 'tableHeader') {
+      cells.set(pos, node)
+      return false
+    }
+    return true
+  })
+  return cells
+}
+
+/**
+ * 判断当前选区是否应作为“单元格背景”目标（而非单格内的部分文字高亮）：
+ * - CellSelection（单格/多格框选）
+ * - 光标在表内且未选中文字
+ * - 选区跨越了 >=2 个单元格，或直接选中了整个表格节点（NodeSelection）
+ * @param {object} editor
+ * @returns {boolean}
+ */
+export function isTableBackgroundSelection (editor) {
+  const state = editor?.state
+  const sel = state?.selection
+  if (!sel) return false
+  if (sel.$anchorCell && sel.$headCell && typeof sel.forEachCell === 'function') return true
+  if (sel.node && sel.node.type?.name === 'table') return true
+  if (sel.empty) return Boolean(findAncestorCell(sel.$from))
+  return collectSelectedTableCells(state).size >= 2
+}
+
+/**
+ * 批量设置或清除当前选区覆盖的所有表格单元格背景色（单事务完成，支持跨多表）。
+ * @param {object} editor
+ * @param {string|null} color null 表示清除背景色
+ * @returns {boolean} 是否实际修改了至少一个单元格
+ */
+export function applyTableCellBackground (editor, color) {
+  if (!editor || !editor.state || !editor.view) return false
+  const cells = collectSelectedTableCells(editor.state)
+  if (!cells.size) return false
+  const nextBg = color || null
+  const tr = editor.state.tr
+  let changed = false
+  for (const [pos, node] of cells.entries()) {
+    const curBg = node.attrs?.backgroundColor ?? null
+    if (curBg === nextBg) continue
+    tr.setNodeMarkup(pos, undefined, { ...node.attrs, backgroundColor: nextBg })
+    changed = true
+  }
+  if (changed) {
+    editor.view.dispatch(tr)
+  }
+  return changed
 }

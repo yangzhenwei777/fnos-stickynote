@@ -16,9 +16,11 @@
         <div class="login-left">
           <div class="brand-section">
             <div class="brand-icon">
-              <el-icon :size="56">
-                <Document />
-              </el-icon>
+              <img
+                class="brand-logo-img"
+                :src="appIconUrl"
+                alt="Sticky note"
+              >
             </div>
             <h1 class="brand-title">
               {{ config.siteTitle }}
@@ -179,7 +181,8 @@ import { useRouter } from 'vue-router'
 import { ElMessageBox } from 'element-plus'
 import { message } from '@/utils/message'
 import { describeLoginError } from '@/utils/loginError'
-import { Document, User, Lock, ArrowRight, EditPen, Tickets, Monitor, Connection } from '@element-plus/icons-vue'
+import { User, Lock, ArrowRight, EditPen, Tickets, Monitor, Connection } from '@element-plus/icons-vue'
+import { withBase } from '@/utils/appBase'
 import { useAuthStore } from '@/stores/auth'
 import { useConfigStore } from '@/stores/config'
 import { getSetupStatus, verifyTotp } from '@/api/auth'
@@ -191,6 +194,7 @@ import { confirmUntrustedCert } from '@/utils/tlsCertPrompt'
 const router = useRouter()
 const auth = useAuthStore()
 const config = useConfigStore()
+const appIconUrl = withBase('/icon-192.png')
 const loading = ref(false)
 const allowRegister = ref(true)
 const rememberMe = ref(false)
@@ -514,6 +518,15 @@ function finishLogin(res) {
   justify-content: center;
   color: white;
   margin-bottom: 24px;
+  overflow: hidden;
+  box-shadow: 0 8px 24px rgba(15, 23, 42, 0.2);
+}
+
+.brand-logo-img {
+  width: 100%;
+  height: 100%;
+  object-fit: cover;
+  display: block;
 }
 
 .brand-title {

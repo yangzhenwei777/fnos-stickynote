@@ -23,6 +23,22 @@
         </div>
         <div class="menu-list">
           <div
+            class="menu-item"
+            :class="{ active: activeTab === 'quota' }"
+            @click="activeTab = 'quota'"
+          >
+            <el-icon><TrendCharts /></el-icon>
+            <span>用量</span>
+          </div>
+          <div
+            class="menu-item"
+            :class="{ active: activeTab === 'shares' }"
+            @click="activeTab = 'shares'"
+          >
+            <el-icon><Share /></el-icon>
+            <span>我的分享</span>
+          </div>
+          <div
             v-if="!IS_DESKTOP"
             class="menu-item"
             :class="{ active: activeTab === 'password' }"
@@ -42,19 +58,11 @@
           </div>
           <div
             class="menu-item"
-            :class="{ active: activeTab === 'quota' }"
-            @click="activeTab = 'quota'"
+            :class="{ active: activeTab === 'window-lock' }"
+            @click="activeTab = 'window-lock'"
           >
-            <el-icon><TrendCharts /></el-icon>
-            <span>用量</span>
-          </div>
-          <div
-            class="menu-item"
-            :class="{ active: activeTab === 'shares' }"
-            @click="activeTab = 'shares'"
-          >
-            <el-icon><Share /></el-icon>
-            <span>我的分享</span>
+            <el-icon><Lock /></el-icon>
+            <span>窗口锁定</span>
           </div>
           <div
             v-if="!IS_DESKTOP"
@@ -64,6 +72,14 @@
           >
             <el-icon><Key /></el-icon>
             <span>两步验证</span>
+          </div>
+          <div
+            class="menu-item"
+            :class="{ active: activeTab === 'devices' }"
+            @click="activeTab = 'devices'"
+          >
+            <el-icon><Monitor /></el-icon>
+            <span>设备管理</span>
           </div>
           <div
             v-if="IS_DESKTOP"
@@ -125,10 +141,24 @@
         </div>
 
         <div
+          v-else-if="activeTab === 'window-lock'"
+          class="tab-panel"
+        >
+          <WindowLockPanel />
+        </div>
+
+        <div
           v-else-if="!IS_DESKTOP && activeTab === 'totp'"
           class="tab-panel"
         >
           <ProfileTotpPanel />
+        </div>
+
+        <div
+          v-else-if="activeTab === 'devices'"
+          class="tab-panel"
+        >
+          <ProfileDevicesPanel />
         </div>
 
         <div
@@ -167,10 +197,12 @@ import ProfileSecurityPanel from '@/components/profile/ProfileSecurityPanel.vue'
 import ProfileQuotaPanel from '@/components/profile/ProfileQuotaPanel.vue'
 import ProfileSharesPanel from '@/components/profile/ProfileSharesPanel.vue'
 import ProfileTotpPanel from '@/components/profile/ProfileTotpPanel.vue'
-import { UserFilled, Key, QuestionFilled, TrendCharts, FolderOpened, Refresh, Connection, Share } from '@element-plus/icons-vue'
+import ProfileDevicesPanel from '@/components/profile/ProfileDevicesPanel.vue'
+import WindowLockPanel from '@/components/profile/WindowLockPanel.vue'
+import { UserFilled, Key, QuestionFilled, TrendCharts, FolderOpened, Refresh, Connection, Share, Lock, Monitor } from '@element-plus/icons-vue'
 import '@/styles/profile-panels.css'
 
-const activeTab = ref(IS_DESKTOP ? 'account' : 'password')
+const activeTab = ref('quota')
 </script>
 
 <style scoped>
@@ -319,14 +351,22 @@ const activeTab = ref(IS_DESKTOP ? 'account' : 'password')
     display: flex;
     padding: 0 10px;
     gap: 6px;
+    overflow-x: auto;
+    flex-wrap: nowrap;
+    scrollbar-width: none;
+  }
+
+  .menu-list::-webkit-scrollbar {
+    display: none;
   }
 
   .menu-item {
-    flex: 1;
+    flex: 0 0 auto;
     justify-content: center;
-    padding: 8px 6px;
+    padding: 8px 12px;
     font-size: 13px;
-    gap: 4px;
+    gap: 5px;
+    white-space: nowrap;
   }
 
   .profile-content {

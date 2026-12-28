@@ -2,7 +2,7 @@
 // 抽取原则：零行为变化（script 体机械搬移自 2.3.2 基线），模板与 scoped 样式原样不动；
 // 图标组件 / 展示子组件留在 NotesListView.vue（模板直接引用）。
 // 历史修复点注释全部原样保留——改动前先读懂，别删。
-import { ref, computed, onMounted, watch } from 'vue'
+import { ref, computed, onMounted, watch, nextTick } from 'vue'
 import { useRouter } from 'vue-router'
 import { ElMessageBox, ElLoading } from 'element-plus'
 import {
@@ -22,6 +22,60 @@ import { importNoteFiles, importNotesNativeDesktop } from '@/composables/useNote
 import { exportNotePoster } from '@/utils/notePoster'
 import { IS_DESKTOP } from '@/api/local/transport'
 import { exportNoteMD, exportNotesZip } from '@/api/local/desktopApi'
+
+const NOTES_LIST_RESTORE_KEY = 'sn_notes_list_restore'
+let pendingListSnapshot = null
+
+export function clearNotesListSnapshot() {
+  pendingListSnapshot = null
+  try {
+    sessionStorage.removeItem(NOTES_LIST_RESTORE_KEY)
+  } catch { /* ignore */ }
+}
+
+function writeNotesListSnapshot(snap) {
+  pendingListSnapshot = snap
+  try {
+    sessionStorage.setItem(NOTES_LIST_RESTORE_KEY, JSON.stringify(snap))
+  } catch { /* ignore */ }
+}
+
+function consumeNotesListSnapshot(folderId, activeTag) {
+  let snap = pendingListSnapshot
+  if (!snap) {
+    try {
+      const raw = sessionStorage.getItem(NOTES_LIST_RESTORE_KEY)
+      if (raw) snap = JSON.parse(raw)
+    } catch { /* ignore */ }
+  }
+  clearNotesListSnapshot()
+  if (!snap || typeof snap !== 'object' || !snap.noteId) return null
+  if (snap.folderId !== folderId || (snap.activeTag || '') !== (activeTag || '')) return null
+  return snap
+}
+
+function getListScrollContainer() {
+  if (typeof document === 'undefined') return null
+  return document.querySelector('.main-content')
+}
+
+function findNoteCardEl(noteId) {
+  if (typeof document === 'undefined' || !noteId) return null
+  const escaped = typeof CSS !== 'undefined' && typeof CSS.escape === 'function'
+    ? CSS.escape(String(noteId))
+    : String(noteId).replace(/"/g, '\\"')
+  return document.querySelector(`.note-card[data-note-id="${escaped}"]`)
+}
+
+function waitNextFrame() {
+  return new Promise((resolve) => {
+    if (typeof requestAnimationFrame === 'function') {
+      requestAnimationFrame(() => resolve())
+    } else {
+      resolve()
+    }
+  })
+}
 
 export function useNotesListView() {
 
@@ -223,9 +277,52 @@ const showShortQueryHint = computed(() => {
   return q.length > 0 && q.length < 3
 })
 
+async function restoreListScrollPosition(snap) {
+  if (!snap) return
+  await nextTick()
+  await waitNextFrame()
+  const container = getListScrollContainer()
+  if (!container) return
+  const newIdx = notes.value.findIndex(n => String(n.id) === String(snap.noteId))
+  const cardEl = findNoteCardEl(snap.noteId)
+
+  if (cardEl && newIdx >= 0 && newIdx !== snap.noteIndex) {
+    // 选项 B：编辑保存导致笔记排序位置变化时，自动定位到该笔记的新位置
+    if (typeof cardEl.scrollIntoView === 'function') {
+      cardEl.scrollIntoView({ block: 'center', behavior: 'instant' })
+    }
+    return
+  }
+
+  container.scrollTop = Math.max(0, Number(snap.scrollTop) || 0)
+
+  if (cardEl && typeof cardEl.getBoundingClientRect === 'function' && typeof container.getBoundingClientRect === 'function') {
+    const cRect = container.getBoundingClientRect()
+    const elRect = cardEl.getBoundingClientRect()
+    const outOfView = elRect.bottom < cRect.top + 8 || elRect.top > cRect.bottom - 8
+    if (outOfView && typeof cardEl.scrollIntoView === 'function') {
+      cardEl.scrollIntoView({ block: 'center', behavior: 'instant' })
+    }
+  }
+}
+
 onMounted(async () => {
   await folderStore.loadFolders()
-  loadNotes()
+  const snap = consumeNotesListSnapshot(folderStore.activeFolderId, activeTag.value)
+  if (snap) {
+    searchQuery.value = snap.searchQuery || ''
+    sortBy.value = snap.sortBy || 'updated_at'
+    allMode.value = Boolean(snap.allMode)
+    currentPage.value = Math.max(1, Number(snap.page) || 1)
+    await loadNotes()
+    if (!allMode.value && currentPage.value > 1 && !notes.value.some(n => String(n.id) === String(snap.noteId))) {
+      currentPage.value = 1
+      await loadNotes()
+    }
+    await restoreListScrollPosition(snap)
+  } else {
+    loadNotes()
+  }
   loadTags()
 })
 
@@ -397,6 +494,18 @@ async function handleImportFile(e) {
 }
 
 function openNote(note) {
+  const container = getListScrollContainer()
+  writeNotesListSnapshot({
+    noteId: String(note.id),
+    scrollTop: Math.max(0, Math.round(container?.scrollTop || 0)),
+    page: currentPage.value,
+    allMode: allMode.value,
+    searchQuery: searchQuery.value,
+    sortBy: sortBy.value,
+    folderId: folderStore.activeFolderId,
+    activeTag: activeTag.value,
+    noteIndex: notes.value.findIndex(n => String(n.id) === String(note.id))
+  })
   router.push({ path: '/', query: { note_id: note.id } })
 }
 

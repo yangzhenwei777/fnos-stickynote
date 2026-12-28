@@ -161,7 +161,16 @@ const {
     <!-- ⭐ v21.221：第四态的明确引导 —— 凭据作废时明确告知「必须重新登录」，
          并说明稍后会自动重试（不是彻底停手），避免用户反复重登或无限干等。 -->
     <el-alert
-      v-if="reloginRequired"
+      v-if="st.session_kicked"
+      class="acct-alert"
+      type="error"
+      :closable="false"
+      show-icon
+      title="当前设备已在其他端下线"
+      description="本设备已切换为离线状态，不同步任何信息（本机已有笔记数据已完整保留）。如需恢复云端同步，请使用下方表单重新登录。"
+    />
+    <el-alert
+      v-else-if="reloginRequired"
       class="acct-alert"
       type="error"
       :closable="false"

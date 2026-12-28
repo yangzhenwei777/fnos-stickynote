@@ -160,6 +160,12 @@
                      与侧边栏同一实现、同一版本来源（桌面绑定 / /api/version）。
                      v21.169：按用户要求移到「退出登录」上方（退出登录是破坏性操作，置底）。 -->
                 <el-dropdown-item
+                  command="lock-window"
+                  divided
+                >
+                  <el-icon><Lock /></el-icon>锁定窗口
+                </el-dropdown-item>
+                <el-dropdown-item
                   command="about"
                   divided
                 >
@@ -226,20 +232,25 @@
 import { withBase } from '@/utils/appBase'
 import { ref, computed, onMounted, onUnmounted } from 'vue'
 import { useRouter, useRoute } from 'vue-router'
-import { Document, User, SwitchButton, Setting, UserFilled, ArrowDown, Delete } from '@element-plus/icons-vue'
+import { Document, User, SwitchButton, Setting, UserFilled, ArrowDown, Delete, Lock } from '@element-plus/icons-vue'
 import AppSidebar from '@/components/AppSidebar.vue'
 import AboutDialog from '@/components/AboutDialog.vue'
 import { useAuthStore } from '@/stores/auth'
+import { useWindowLockStore } from '@/stores/windowLock'
 import { useFolderStore } from '@/stores/folder'
 import { useTagStore } from '@/stores/tag'
 import { useTheme } from '@/composables/useTheme'
 import { message } from '@/utils/message'
+import api from '@/api/request'
+import { IS_DESKTOP } from '@/api/local/transport'
 import { showAbout } from '@/composables/useAbout' // v21.168：移动端「关于」入口
+import { clearNotesListSnapshot } from '@/composables/useNotesListView'
 import { useConfigStore } from '@/stores/config'
 
 const router = useRouter()
 const route = useRoute()
 const auth = useAuthStore()
+const windowLock = useWindowLockStore()
 const folderStore = useFolderStore()
 const tagStore = useTagStore()
 const { isDark, toggleTheme } = useTheme()
@@ -253,13 +264,51 @@ function checkMobile() {
   isMobile.value = window.innerWidth <= 768
 }
 
+// v2.8.1-10：轻量会话存活与在线状态心跳（每 60s 及窗口重新可见时触发），
+// 使在线设备在被其他端下线后可快速退出登录，并保持「设备管理」中的在线状态准确。
+let sessionHeartbeatTimer = null
+let sessionCheckInflight = false
+let kickedNotified = false
+
+async function probeSessionAlive() {
+  if (sessionCheckInflight || document.hidden || !auth.isAuthenticated) return
+  sessionCheckInflight = true
+  try {
+    const { data } = await api.get('/auth/session-check')
+    if (IS_DESKTOP && data?.kicked && !kickedNotified) {
+      kickedNotified = true
+      message.warning('当前设备已在其他端下线，已切换为离线状态（本机数据已保留）')
+    } else if (data?.active) {
+      kickedNotified = false
+    }
+  } catch {
+    // Web 端 401 SESSION_REVOKED 已由 request.js 拦截器统一清理并跳登录页；网络抖动静默忽略
+  } finally {
+    sessionCheckInflight = false
+  }
+}
+
+function onVisibilityChange() {
+  if (!document.hidden) {
+    probeSessionAlive()
+  }
+}
+
 onMounted(() => {
   checkMobile()
   window.addEventListener('resize', checkMobile)
+  document.addEventListener('visibilitychange', onVisibilityChange)
+  probeSessionAlive()
+  sessionHeartbeatTimer = setInterval(probeSessionAlive, 60000)
 })
 
 onUnmounted(() => {
   window.removeEventListener('resize', checkMobile)
+  document.removeEventListener('visibilitychange', onVisibilityChange)
+  if (sessionHeartbeatTimer) {
+    clearInterval(sessionHeartbeatTimer)
+    sessionHeartbeatTimer = null
+  }
 })
 
 // LOGO/便签 → 首页
@@ -268,6 +317,7 @@ onUnmounted(() => {
 //          NotesView 使用（移动端文件夹栏整个移除），保留以免破坏 store 契约。
 // v21.208：移动端点击应用名改为进入「全部笔记」（原为「我的笔记」文件夹）。
 function goHome() {
+  clearNotesListSnapshot()
   tagStore.clearActiveTag()
   if (isMobile.value) {
     folderStore.selectFolder('all')
@@ -286,6 +336,7 @@ async function handleUserCmd(cmd) {
   else if (cmd === 'admin-configs') router.push('/admin-limits')
   else if (cmd === 'admin-logs') router.push('/admin-logs')
   else if (cmd === 'admin-backup') router.push('/admin-backup')
+  else if (cmd === 'lock-window') windowLock.requestLock()
   else if (cmd === 'about') showAbout() // v21.168：移动端「关于」，与侧边栏同一实现
   else if (cmd === 'logout') {
     // v21.108 P1-10：明示登出=全设备下线（后端 logout 递增 token_version 踢掉所有设备）
@@ -296,6 +347,7 @@ async function handleUserCmd(cmd) {
       type: 'info'
     })
     if (!ok) return
+    windowLock.clearLockState()
     await auth.logout()
     window.location.replace(withBase('/login'))
   }

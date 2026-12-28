@@ -45,27 +45,41 @@ func issueTokenPair(c *gin.Context, user *model.User, remember bool) (access str
 	if remember {
 		refreshTTL = refreshRememberTTL
 	}
-	access, err = auth.GenerateAccessToken(user.ID, user.Username, user.Role, user.TokenVersion)
+	family := uuid.NewString()
+	expiresAt := time.Now().Add(refreshTTL)
+
+	// v2.8.1-10：Access 与 Refresh 均绑定 sessionID（family_id），支持单设备退出与精准下线。
+	access, err = auth.GenerateAccessTokenWithSession(user.ID, user.Username, user.Role, user.TokenVersion, family)
 	if err != nil {
 		return "", "", err
 	}
 	// v21.108 P1-9：remember 编入 refresh token claims，供轮转时继承持久性语义
-	refresh, jti, err := auth.GenerateRefreshToken(user.ID, user.TokenVersion, refreshTTL, remember)
+	refresh, jti, err := auth.GenerateRefreshTokenWithSession(user.ID, user.TokenVersion, refreshTTL, remember, family)
 	if err != nil {
 		return "", "", err
 	}
 	// v21.93 P1：登录即登记当前有效 jti，使一次性轮转从首次换票起就生效
-	// （否则旧票会因「库中 jti 为空」被判定为存量首次换票，多活一轮）。
-	// 登记失败不阻断登录（与 Logout 中 bump 失败的处理一致，可用性优先），
-	// 仅降级为下次换票时补登记。
 	if err := model.UpdateRefreshJTI(user.ID, jti); err != nil {
 		logger.Error("issueTokenPair: persist refresh jti for user %d: %v", user.ID, err)
 	}
+	meta := parseClientMeta(c)
 	// v21.94 P3-7：登录即创建 refresh 会话（一次登录 = 一个 family，多设备共存）。
-	// 登记失败不阻断登录（可用性优先）；该设备下次换票时若查无会话会走存量迁移路径。
-	family := uuid.NewString()
-	if err := model.CreateRefreshSession(user.ID, family, jti, "", time.Now().Add(refreshTTL)); err != nil {
+	if err := model.CreateRefreshSession(user.ID, family, jti, meta.DeviceName, expiresAt); err != nil {
 		logger.Error("issueTokenPair: create refresh session for user %d: %v", user.ID, err)
+	}
+	// v2.8.1-10：登记设备会话主表，用于「设备管理」列表展示与单设备实时吊销。
+	if err := model.CreateUserSession(&model.UserSession{
+		FamilyID:   family,
+		UserID:     user.ID,
+		DeviceID:   meta.DeviceID,
+		DeviceName: meta.DeviceName,
+		ClientType: meta.ClientType,
+		Platform:   meta.Platform,
+		UserAgent:  meta.UserAgent,
+		IPAddress:  c.ClientIP(),
+		ExpiresAt:  expiresAt.Unix(),
+	}); err != nil {
+		logger.Error("issueTokenPair: create user session for user %d: %v", user.ID, err)
 	}
 	setAccessCookie(c, access)
 	setRefreshCookie(c, refresh, remember)

@@ -1,5 +1,6 @@
 <template>
   <FolderPasswordDialog />
+  <WindowLockOverlay />
   <router-view />
 </template>
 
@@ -18,6 +19,7 @@ import { ElMessage } from 'element-plus'
 import { useConfigStore } from '@/stores/config'
 import { useFolderStore } from '@/stores/folder'
 import FolderPasswordDialog from '@/components/FolderPasswordDialog.vue'
+import WindowLockOverlay from '@/components/WindowLockOverlay.vue'
 import { IS_DESKTOP } from '@/api/local/transport'
 import { fetchRuntimeStatus, markUIMounted } from '@/api/local/desktopApi'
 // ⭐ v21.220：桌面状态仓库在**应用入口**启动（不是组件里）。
