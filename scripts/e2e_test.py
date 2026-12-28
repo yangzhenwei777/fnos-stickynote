@@ -1535,6 +1535,10 @@ def main():
                                  data={"password": "Menu#12345", "confirm_password": "Menu#12345"})
             t("§44.8 探针笔记加密成功", r.ok, f"status={r.status}")
             open_probe_note()
+            c44 = page.query_selector('.el-overlay-dialog[aria-label="查看加密笔记"] button:has-text("取消"), .el-dialog button:has-text("取消")')
+            if c44:
+                c44.click()
+                wait(400)
             locked = read_note_menu()
             locked_hdr = header_state()
             t(f"§44.9 加密未解锁仅显示【解密】【置顶】（{locked and locked['labels']}）",
@@ -1605,6 +1609,10 @@ def main():
             r = page.request.put(f"{http_base}/api/notes/{nid}/encrypt",
                                  data={"password": "Menu#12345", "confirm_password": "Menu#12345"})
             open_probe_note()
+            c44_2 = page.query_selector('.el-overlay-dialog[aria-label="查看加密笔记"] button:has-text("取消"), .el-dialog button:has-text("取消")')
+            if c44_2:
+                c44_2.click()
+                wait(400)
             page.click('.more-btn')
             wait(400)
             page.locator('.sn-note-ctx-menu .sn-ctx-item', has_text="解密").first.click()
