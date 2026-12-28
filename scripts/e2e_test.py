@@ -207,6 +207,12 @@ def main():
             note_el.click()
         wait(800)
 
+        # v2.8.1：点击加密笔记自动弹出「查看加密笔记」密码框；PC 端取消关闭弹窗后可继续操作更多菜单
+        enc_cancel = page.query_selector('.el-overlay-dialog[aria-label="查看加密笔记"] button:has-text("取消"), .el-dialog button:has-text("取消")')
+        if enc_cancel:
+            enc_cancel.click()
+            wait(400)
+
         # Click encrypt item in【更多】dropdown（v21.81 预览重设计：加密/解密/删除/下载移入
         # 标题行右侧【更多】下拉菜单，原独立按钮取消——断言随拍板交互同步更新，纪律 4.5）
         def open_more_menu():
@@ -248,6 +254,12 @@ def main():
         if note_el:
             note_el.click()
         wait(800)
+
+        # v2.8.1：点击加密笔记自动弹出「查看加密笔记」密码框；PC 端取消关闭弹窗后可继续操作更多菜单
+        enc_cancel = page.query_selector('.el-overlay-dialog[aria-label="查看加密笔记"] button:has-text("取消"), .el-dialog button:has-text("取消")')
+        if enc_cancel:
+            enc_cancel.click()
+            wait(400)
 
         # v2.7.4-2：加密预览标题栏小锁为线性 SVG，不含彩色 emoji 🔒
         lock_svg_ok = page.evaluate("""() => {
