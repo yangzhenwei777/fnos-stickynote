@@ -2,9 +2,10 @@ VERSION := $(shell cat VERSION)
 BUILD_TIME := $(shell date -u '+%Y-%m-%dT%H:%M:%SZ')
 GIT_COMMIT := $(shell git rev-parse --short HEAD 2>/dev/null || echo "unknown")
 LDFLAGS := -s -w -X main.Version=$(VERSION) -X main.BuildTime=$(BUILD_TIME) -X main.GitCommit=$(GIT_COMMIT)
-OUTPUT_DIR := release/$(VERSION)
+DOCKER_REPO := sticky-note-app
+OUTPUT_DIR := release/v$(VERSION)
 
-.PHONY: all clean web server build cross-compile build-fpk dev-server dev-web dev serve stop
+.PHONY: all clean web server build cross-compile docker build-fpk dev-server dev-web dev serve stop
 
 all: clean build
 
@@ -36,12 +37,18 @@ cross-compile: web
 	CGO_ENABLED=0 GOOS=darwin GOARCH=arm64 go build -ldflags "$(LDFLAGS)" -o ../$(OUTPUT_DIR)/sticky-note_darwin_arm64 ./main.go
 	@echo "==> Cross-compile complete"
 
+docker:
+	@echo "==> Building local candidate images (official multi-arch publish uses docker-publish.yml)..."
+	docker buildx build --platform linux/amd64 -t $(DOCKER_REPO):$(VERSION)-amd64 --load .
+	docker buildx build --platform linux/arm64 -t $(DOCKER_REPO):$(VERSION)-arm64 --load .
+	@echo "==> Local candidates built; run scripts/docker-smoke.sh before any registry push"
+
 clean:
 	rm -rf $(OUTPUT_DIR) server/static/dist web/dist web/dist-desktop
 
 dev-server:
-	@echo "==> Stopping any existing service on port 8904..."
-	@lsof -t -i :8904 | xargs kill -9 2>/dev/null || true
+	@echo "==> Stopping any existing service on port 13389..."
+	@lsof -t -i :13389 | xargs kill -9 2>/dev/null || true
 	@echo "==> Starting backend server..."
 	cd server && go run main.go
 
@@ -54,8 +61,8 @@ dev:
 	@echo "==> Copying frontend assets..."
 	rm -rf server/static/dist
 	cp -r web/dist server/static/dist
-	@echo "==> Stopping any existing service on port 8904..."
-	@lsof -t -i :8904 | xargs kill -9 2>/dev/null || true
+	@echo "==> Stopping any existing service on port 13389..."
+	@lsof -t -i :13389 | xargs kill -9 2>/dev/null || true
 	@echo "==> Starting backend server..."
 	cd server && go run main.go
 
@@ -71,17 +78,17 @@ serve:
 	@echo "==> Copying frontend assets to server/static/dist..."
 	rm -rf server/static/dist
 	cp -r web/dist server/static/dist
-	@echo "==> Stopping any existing service on port 8904..."
-	@lsof -t -i :8904 | xargs kill -9 2>/dev/null || true
+	@echo "==> Stopping any existing service on port 13389..."
+	@lsof -t -i :13389 | xargs kill -9 2>/dev/null || true
 	@echo "==> Building backend binary..."
 	cd server && CGO_ENABLED=0 go build -o /tmp/sticky-note-server .
 	@echo "==> Starting backend in background..."
 	@nohup /tmp/sticky-note-server </dev/null >/tmp/sticky-note-server.log 2>&1 & disown
 	@sleep 2
-	@echo "==> Server started. PID: $$(lsof -t -i :8904 2>/dev/null | head -1)"
+	@echo "==> Server started. PID: $$(lsof -t -i :13389 2>/dev/null | head -1)"
 	@echo "==> Logs: /tmp/sticky-note-server.log"
-	@echo "==> Visit http://localhost:8904"
+	@echo "==> Visit http://localhost:13389"
 
 stop:
-	@echo "==> Stopping service on port 8904..."
-	@lsof -t -i :8904 | xargs kill -9 2>/dev/null || echo "==> No service running on 8904"
+	@echo "==> Stopping service on port 13389..."
+	@lsof -t -i :13389 | xargs kill -9 2>/dev/null || echo "==> No service running on 13389"

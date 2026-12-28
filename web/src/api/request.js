@@ -3,6 +3,7 @@ import { message } from '@/utils/message'
 import { apiBase, withBase } from '@/utils/appBase'
 import { IS_DESKTOP, installLocalTransport, clearDesktopCredentials } from './local/transport'
 import { grantHeader, clearGrants } from '@/utils/folderGrants'
+import { readJSON, writeJSON } from '@/utils/storage'
 
 // 双通道认证：
 // - httpOnly cookie 为主通道（浏览器环境，XSS 无法读取）
@@ -144,6 +145,13 @@ export function refreshSession() {
           updateAccessToken(res.data?.access_token)
           // v21.90 N-06：refresh token 轮换——后端每次刷新签发新 refresh，本地同步替换
           updateRefreshToken(res.data?.refresh_token)
+          // v2.8.2-1：同步落盘最新 user，供跨标签借票分支复用（不再调用不存在的 /auth/me）
+          if (res.data?.user) {
+            writeJSON('user', res.data.user)
+            if (res.data.user.id !== undefined && res.data.user.id !== null) {
+              localStorage.setItem('userId', String(res.data.user.id))
+            }
+          }
           return res
         })
     }
@@ -155,7 +163,16 @@ export function refreshSession() {
       // 重试请求会自动带上）；等待超时/失败则兜底自刷（退化为旧行为，不至于更糟）
       const oldAccess = getAccessToken()
       refreshPromise = waitForPeerRefresh(oldAccess).then(ok => {
-        if (ok) return { data: { access_token: getAccessToken(), refresh_token: getRefreshToken() } }
+        if (ok) {
+          return {
+            data: {
+              access_token: getAccessToken(),
+              refresh_token: getRefreshToken(),
+              user: readJSON('user'),
+              borrowed: true
+            }
+          }
+        }
         return doRefresh()
       }).finally(() => { refreshPromise = null })
     }

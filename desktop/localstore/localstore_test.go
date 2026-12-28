@@ -106,6 +106,11 @@ func TestOpenGenDBPragmaReadback(t *testing.T) {
 	if err := QuickCheckOK(db); err != nil {
 		t.Fatal(err)
 	}
+	// v2.8.2-1：OpenGenDB 必须同时取满并验证 MaxOpenConns(2) 的两条物理连接，
+	// 而非循环内立即归还导致反复复用连接 #1。
+	if got := db.Stats().OpenConnections; got != 2 {
+		t.Fatalf("OpenGenDB must open & verify both physical connections in pool, got OpenConnections=%d", got)
+	}
 }
 
 // ---- 激活 happy path ----

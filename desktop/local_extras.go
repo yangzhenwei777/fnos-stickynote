@@ -165,6 +165,7 @@ func (l *LocalService) RestoreNote(id int64) (map[string]any, error) {
 	}
 	// v2.3.0：与 handler/note_trash.go 同形——恢复到锁定文件夹时提示需解锁查看（A-15 契约）
 	locked, _ := model.FolderLockedForNote(id, l.userID, l.folderGrantSet())
+	wakeScheduler() // v2.8.2-1：恢复变更入队后立刻触发同步
 	return map[string]any{"message": "已恢复", "folder": folder, "folder_locked": locked}, nil
 }
 
@@ -202,22 +203,29 @@ func (l *LocalService) EmptyTrash() (map[string]any, error) {
 
 // ---- 批量 / 复制（对齐 handler 响应键） ----
 
-func (l *LocalService) BatchDelete(ids []int64) map[string]any {
-	// P2 批次1：单事务批量软删（桌面本地模式：不产事件不 bump，语义与旧逐行循环一致，
-	// 但消除部分删除中间态）。
+func (l *LocalService) BatchDelete(ids []int64) (map[string]any, error) {
+	// v2.8.2-1：错误不再静默吞掉返 200；删除成功立即唤醒同步调度器。
 	deleted, err := l.notes.BatchDeleteNotes(l.userID, ids)
 	if err != nil {
-		return map[string]any{"message": "批量删除失败", "deleted": 0, "total": len(ids)}
+		return nil, err
+	}
+	if deleted > 0 {
+		wakeScheduler()
 	}
 	return map[string]any{
 		"message": fmt.Sprintf("已删除 %d 篇笔记", deleted),
 		"deleted": deleted, "total": len(ids),
-	}
+	}, nil
 }
 
 func (l *LocalService) CopyNote(id int64, folderID *int64) (*model.Note, error) {
 	if err := l.ensureFolderUnlocked(folderID); err != nil {
 		return nil, err
 	}
-	return l.notes.CopyNoteToFolder(id, l.userID, folderID)
+	note, err := l.notes.CopyNoteToFolder(id, l.userID, folderID)
+	if err != nil {
+		return nil, err
+	}
+	wakeScheduler() // v2.8.2-1：复制变更入队后立刻触发同步
+	return note, nil
 }

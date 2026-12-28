@@ -92,17 +92,19 @@ export const useAuthStore = defineStore('auth', () => {
   async function tryRefresh() {
     try {
       const { data } = await refreshSession()
-      if (data?.user) {
+      if (data?.user && !data?.borrowed) {
         setAuth(null, data.user)
         return true
       }
-      // 跨标签借票分支仅返回新 token 时补拉当前用户信息
-      const me = await api.get('/auth/me')
-      if (me?.data?.user || me?.data?.id) {
-        setAuth(null, me.data.user || me.data)
-        return true
+      // v2.8.2-1：跨标签借票分支无须调用不存在的 /auth/me；
+      // 先通过真实路由 /auth/session-check 校验借得会话的活性，再复用共享存储中的 user。
+      const borrowedUser = data?.user || readJSON('user')
+      if (!borrowedUser) {
+        return false
       }
-      return false
+      await api.get('/auth/session-check')
+      setAuth(null, borrowedUser)
+      return true
     } catch {
       return false
     }

@@ -52,7 +52,6 @@ func Setup(uploadDir string, webDir string) http.Handler {
 		_ = r.SetTrustedProxies([]string{"127.0.0.1", "::1"})
 	}
 
-	r.Use(gin.Logger())
 	r.Use(gin.Recovery())
 	r.Use(middleware.RequestID())       // P3-15: X-Request-ID 注入（优先复用上游头，否则生成 UUID 短ID）
 	r.Use(middleware.RestorationGate()) // v1.0.168 切片 3：在线恢复窗口内 503 短路（仅放行 /health）
@@ -443,10 +442,6 @@ func appStaticFileInfo(webDir string, distFS fs.FS, p string) fs.FileInfo {
 		}
 	}
 	return nil
-}
-
-func hasAppStaticFile(webDir string, distFS fs.FS, p string) bool {
-	return appStaticFileInfo(webDir, distFS, p) != nil
 }
 
 // readIndexHTML 读取 index.html（webDir 优先，embed 兜底）。

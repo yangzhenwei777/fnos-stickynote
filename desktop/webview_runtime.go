@@ -98,6 +98,8 @@ func ensureRuntimeExtractedAt(exeDir, profileDir string) RuntimeStatus {
 		}
 		return st
 	}
+	// v2.8.2-1：启动期清扫历史异常中断残留的 .webview2-runtime.tmp-* / .old-* 目录，防 GB 级磁盘泄漏。
+	cleanupStaleRuntimeTempDirs(exeDir)
 	xzPath := findRuntimeArchive(exeDir)
 	wantStamp := runtimeArchiveStamp(xzPath)
 	rtDir := filepath.Join(exeDir, "webview2-runtime")
@@ -190,6 +192,29 @@ func ensureRuntimeExtractedAt(exeDir, profileDir string) RuntimeStatus {
 	st.Version = pinnedRuntimeVersion(rtDir)
 	log.Printf("[webview2] pinned runtime extracted & swapped atomically in %s", st.Elapsed)
 	return st
+}
+
+// cleanupStaleRuntimeTempDirs 清扫异常中断（如强杀进程/断电）遗留的 .webview2-runtime.tmp-* / .old-* 目录。
+// 跳过当前进程 PID 与正在被占用的目录（best-effort），防开发或生产环境重复累积数 GB 残骸。
+func cleanupStaleRuntimeTempDirs(exeDir string) {
+	entries, err := os.ReadDir(exeDir)
+	if err != nil {
+		return
+	}
+	curSuffix := fmt.Sprintf("-%d", os.Getpid())
+	for _, e := range entries {
+		if !e.IsDir() {
+			continue
+		}
+		name := e.Name()
+		if !strings.HasPrefix(name, ".webview2-runtime.tmp-") && !strings.HasPrefix(name, ".webview2-runtime.old-") {
+			continue
+		}
+		if strings.HasSuffix(name, curSuffix) {
+			continue
+		}
+		_ = os.RemoveAll(filepath.Join(exeDir, name))
+	}
 }
 
 // pinnedRuntimeVersion 从钉版目录的 <version>.manifest 文件名取版本号（取不到返回空）。

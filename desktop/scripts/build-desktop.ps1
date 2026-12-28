@@ -20,8 +20,7 @@ param(
     [switch]$RequireNSIS,
     [switch]$BundleWebView2,
     [switch]$PackRuntimeOnly,
-    [switch]$ForceRepackRuntime,
-    [switch]$AllowSystemWebView2
+    [switch]$ForceRepackRuntime
 )
 $ErrorActionPreference = 'Stop'
 
@@ -33,6 +32,11 @@ $bin     = Join-Path $Desktop 'build\bin'
 $outDir  = Join-Path $Desktop 'build\release'
 New-Item -ItemType Directory -Force -Path $bin | Out-Null
 New-Item -ItemType Directory -Force -Path $outDir | Out-Null
+
+# v2.8.2-1：构建前自动清扫上次异常中断遗留的 .webview2-runtime.tmp-* / .old-* 临时目录
+Get-ChildItem -LiteralPath $bin -Force -ErrorAction SilentlyContinue | Where-Object {
+    $_.PSIsContainer -and ($_.Name -like '.webview2-runtime.tmp-*' -or $_.Name -like '.webview2-runtime.old-*')
+} | Remove-Item -Recurse -Force -ErrorAction SilentlyContinue
 
 # 独立兼容内核包（Fixed Version）基线配置：用于 -PackRuntimeOnly 或 -BundleWebView2。
 $WV2_VERSION = '156.0.4314.50'

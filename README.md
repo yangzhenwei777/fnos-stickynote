@@ -31,7 +31,7 @@
 - **部署极简**：飞牛应用中心一键装 fpk（amd64 / arm64），或用 Docker、单二进制直接启动，无需 Redis、消息队列或外置数据库。
 - **适合长期常驻**：Go + 纯 Go SQLite（`CGO_ENABLED=0`），内存与 CPU 占用低，专为 7×24 小时运行的 NAS 设计。
 
-> 当前已发布版本 **2.8.1**（现行基线 2.8.0，2026-12-24 确立；上一基线 2.7.6 转历史只读），最新版本见 [Releases](https://github.com/yangzhenwei777/fnos-stickynote/releases)；每次发布前均完成 fnOS 真机、桌面绿色版与多端回归验证。
+> 当前已发布版本 **2.8.2**（现行基线 2.8.0，2026-12-24 确立；上一基线 2.7.6 转历史只读），最新版本见 [Releases](https://github.com/yangzhenwei777/fnos-stickynote/releases)；每次发布前均完成 fnOS 真机、桌面绿色版与多端回归验证。
 
 ## 功能一览
 

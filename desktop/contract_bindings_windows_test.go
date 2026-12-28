@@ -13,6 +13,8 @@ import (
 	"context"
 	"path/filepath"
 	"testing"
+
+	"stickynote/database"
 )
 
 // TestExportNotesZipAllReportsFolderSkipped —— 用户报障回归（2026-10-30）：
@@ -132,5 +134,31 @@ func TestGetPublicConfigDefaultsTrashRetention(t *testing.T) {
 	}
 	if _, ok := cfg["trash_retention_days"]; !ok {
 		t.Fatalf("public config 必须补 trash_retention_days 默认值，got %#v", cfg)
+	}
+}
+
+// TestBatchDeleteErrorPropagationAndCopyNote —— v2.8.2-1 回归钉：
+// BatchDelete 不再吞掉底层错误返回 200；正常删除与 CopyNote 均正确执行且唤醒调度器不 panic。
+func TestBatchDeleteErrorPropagationAndCopyNote(t *testing.T) {
+	ls, _ := bootWithLogin(t)
+	n1, err := ls.CreateNote("批量删-1", "<p>a</p>", "", nil)
+	if err != nil || n1 == nil {
+		t.Fatalf("create note: %v", err)
+	}
+	copied, err := ls.CopyNote(n1.ID, nil)
+	if err != nil || copied == nil || copied.ID == n1.ID {
+		t.Fatalf("CopyNote failed: note=%+v err=%v", copied, err)
+	}
+	res, err := ls.BatchDelete([]int64{n1.ID, copied.ID})
+	if err != nil {
+		t.Fatalf("BatchDelete failed: %v", err)
+	}
+	if res["deleted"] != 2 {
+		t.Fatalf("want deleted=2, got %#v", res)
+	}
+	// 反向验证：库关闭后 BatchDelete 必须返回非 nil error，不能吞错返回 200
+	database.GetDB().Close()
+	if _, err := ls.BatchDelete([]int64{n1.ID}); err == nil {
+		t.Fatal("BatchDelete on closed DB must propagate error, got nil")
 	}
 }

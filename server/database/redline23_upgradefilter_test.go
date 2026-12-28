@@ -207,4 +207,27 @@ func TestRedline23UpgradeVersionFilter(t *testing.T) {
 			t.Fatalf("规范化后同版本复跑不得重跑，实得 %v", ran)
 		}
 	})
+
+	t.Run("⑤语义版本最大值防字典序误判", func(t *testing.T) {
+		dbPath := filepath.Join(t.TempDir(), "r23e.db")
+		if err := Init(dbPath, "2.10.0"); err != nil {
+			t.Fatalf("db init: %v", err)
+		}
+		defer func() { DB.Close(); DB = nil }()
+		for _, v := range []string{"1.0.9", "1.0.10", "2.9.0", "2.10.0"} {
+			if _, err := DB.Exec(`INSERT OR IGNORE INTO upgrade_records (version) VALUES (?)`, v); err != nil {
+				t.Fatal(err)
+			}
+		}
+		got, err := maxAppliedUpgradeVersion(DB)
+		if err != nil {
+			t.Fatalf("maxAppliedUpgradeVersion: %v", err)
+		}
+		if got != "2.10.0" {
+			t.Fatalf("语义最大版本应为 2.10.0（不能按字典序取 2.9.0），实得 %q", got)
+		}
+		if err := runUpgrades("2.9.0"); err == nil {
+			t.Fatal("库版本 2.10.0 > 二进制 2.9.0 时必须拒绝降级，实得 nil")
+		}
+	})
 }

@@ -32,9 +32,8 @@ func runUpgrades(appVersion string) error {
 		return fmt.Errorf("failed to create upgrade_records table: %w", err)
 	}
 
-	// 读取当前 DB 版本
-	var dbVersion string
-	err := DB.QueryRow("SELECT COALESCE(MAX(version), '') FROM upgrade_records").Scan(&dbVersion)
+	// 读取当前 DB 版本（v2.8.2-1：使用语义版本 compareVersions，避免 SQL TEXT MAX 出现 "1.0.9" > "1.0.10"）
+	dbVersion, err := maxAppliedUpgradeVersion(DB)
 	if err != nil {
 		return fmt.Errorf("failed to read current db version: %w", err)
 	}
@@ -290,6 +289,31 @@ func unescapeToFixpoint(s string) string {
 		s = un
 	}
 	return s
+}
+
+// maxAppliedUpgradeVersion 按语义版本 compareVersions 返回 upgrade_records 中最大版本号，
+// 替代 SQL TEXT 字典序 MAX(version)（防止 "1.0.9" > "1.0.10" 或 "2.9.0" > "2.10.0"）。
+func maxAppliedUpgradeVersion(db *sql.DB) (string, error) {
+	rows, err := db.Query("SELECT version FROM upgrade_records")
+	if err != nil {
+		return "", err
+	}
+	defer rows.Close()
+	maxVer := ""
+	for rows.Next() {
+		var v string
+		if err := rows.Scan(&v); err != nil {
+			return "", err
+		}
+		v = normalizeVersion(v)
+		if maxVer == "" || compareVersions(v, maxVer) > 0 {
+			maxVer = v
+		}
+	}
+	if err := rows.Err(); err != nil {
+		return "", err
+	}
+	return maxVer, nil
 }
 
 // backfillContentText 把存量笔记的 content 转为纯文本回填 content_text。

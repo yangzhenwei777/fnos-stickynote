@@ -379,7 +379,7 @@ func parseTS(s sql.NullString) time.Time {
 	if !s.Valid || s.String == "" {
 		return time.Time{}
 	}
-	for _, layout := range []string{tsLayout, time.RFC3339} {
+	for _, layout := range []string{tsLayout, time.RFC3339Nano, time.RFC3339, legacyMalformedTSLayout} {
 		if t, err := time.Parse(layout, s.String); err == nil {
 			return t
 		}
@@ -387,7 +387,11 @@ func parseTS(s sql.NullString) time.Time {
 	return time.Time{}
 }
 
-const tsLayout = time.RFC3339 + ".000Z" // = RFC3339Milli 口径（列内文本统一毫秒）
+// v2.8.2-1：标准 RFC3339 UTC 毫秒格式（修复此前 time.RFC3339+".000Z" 拼出 "...Z.000Z" 的畸形时间）。
+const tsLayout = "2006-01-02T15:04:05.000Z"
+
+// 仅用于 parseTS 只读回退，平滑兼容 <=2.8.1 写入的存量 client_profile 时间列。
+const legacyMalformedTSLayout = time.RFC3339 + ".000Z"
 
 func randDeviceID() string {
 	b := make([]byte, 8)

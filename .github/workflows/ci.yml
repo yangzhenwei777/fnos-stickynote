@@ -106,7 +106,9 @@ jobs:
                    fnpack/cmd/uninstall_init \
                    fnpack/cmd/uninstall_callback \
                    fnpack/cmd/upgrade_init \
-                   fnpack/cmd/upgrade_callback; do
+                   fnpack/cmd/upgrade_callback \
+                   fnpack/cmd/config_init \
+                   fnpack/cmd/config_callback; do
             bash -n "$f" && echo "✅ bash -n $f"
           done
       - name: prepare embed placeholder
@@ -452,7 +454,7 @@ jobs:
           elif ! command -v gcc >/dev/null 2>&1; then
             choco install mingw -y --no-progress
           fi
-          go test -race ./synclocal ./localauth ./localstore ./bootstrap ./portable . -count=1
+          go test -race ./synclocal ./localauth ./localstore ./bootstrap ./portable ./dpapi . -count=1
         working-directory: desktop
       - name: govulncheck desktop (SBOM 增量单列基线，纪律 3.2/6.2)
         # PYTHONIOENCODING=utf-8：Windows runner 控制台默认 cp1252，vuln_gate 中文输出

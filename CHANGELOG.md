@@ -2,6 +2,15 @@
 
 > License note: relicensed from MIT to AGPL-3.0-or-later since 2026-11-06 (`v2.6.4` onward). Releases up to and including `v2.6.3` remain available under the MIT License.
 
+## 2.8.2
+
+### 修复与优化
+- **修复多标签页跨标签借票自动登录问题**：`refreshSession()` 刷新成功时同步落盘最新 `user`，跨标签借票分支改为调用真实路由 `GET /api/auth/session-check` 校验会话活性并复用共享 `user`，彻底移除不存在的 `/auth/me` 请求。
+- **修复桌面端批量删除异常提示与即时同步触发**：桌面端 `BatchDelete` 不再静默吞错返 200，`BatchDelete`、`RestoreNote`、`CopyNote` 变更入队后均立即唤醒同步调度器。
+- **加固桌面端认证时间、连接池校验与运行时临时目录清理**：修复 `localauth` 畸形时间格式（保留对存量库回退兼容）；修复 `OpenGenDB` 双物理连接 PRAGMA 校验逻辑；启动与构建阶段自动清扫异常中断残留的 `.webview2-runtime.tmp-*` / `.old-*` 目录防磁盘泄漏。
+- **优化服务端日志与版本比较逻辑**：移除与 `middleware.RequestLog()` 重复的 `gin.Logger()` 消除双倍请求日志；`upgrade_records` 改用语义版本比较替代 SQL 字典序 `MAX(version)`。
+- **工程与文档对齐**：补齐 CI 生命周期钩子与 `./dpapi` `-race` 检查，修正公开仓 `Makefile` 端口配置，对齐 2.8.1 单设备退出与全量 118 路由文档说明。
+
 ## 2.8.1
 
 ### 新增功能

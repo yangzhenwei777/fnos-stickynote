@@ -31,7 +31,7 @@ English · [简体中文](README.md)
 - **Simple to deploy**: install the fpk from the fnOS App Center (`amd64` / `arm64`), run Docker, or launch a single binary — no Redis, message queue or external database required.
 - **Built for 24/7 NAS use**: Go + pure-Go SQLite (`CGO_ENABLED=0`) with a minimal idle footprint.
 
-> Latest published release: **2.8.1** (current baseline 2.8.0 established 2026-12-24; previous baseline 2.7.6 read-only). See [Releases](https://github.com/yangzhenwei777/fnos-stickynote/releases) for builds verified on fnOS hardware, the slim portable Windows client and full regression suites.
+> Latest published release: **2.8.2** (current baseline 2.8.0 established 2026-12-24; previous baseline 2.7.6 read-only). See [Releases](https://github.com/yangzhenwei777/fnos-stickynote/releases) for builds verified on fnOS hardware, the slim portable Windows client and full regression suites.
 
 ## Features
 

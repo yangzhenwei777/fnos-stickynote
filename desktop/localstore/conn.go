@@ -26,19 +26,28 @@ func OpenGenDB(dbPath string) (*sql.DB, error) {
 		db.Close()
 		return nil, fmt.Errorf("ping gen db: %w", err)
 	}
+	conns := make([]*sql.Conn, 0, 2)
+	closeConns := func() {
+		for _, c := range conns {
+			_ = c.Close()
+		}
+	}
+	// v2.8.2-1：必须同时持有池内全部 2 条物理连接，避免循环内提前 Close 导致第 2 次迭代复用第 1 条连接。
 	for i := 0; i < 2; i++ {
 		conn, err := db.Conn(context.Background())
 		if err != nil {
+			closeConns()
 			db.Close()
 			return nil, fmt.Errorf("acquire conn %d: %w", i, err)
 		}
+		conns = append(conns, conn)
 		if err := verifyConnPragmas(conn); err != nil {
-			conn.Close()
+			closeConns()
 			db.Close()
 			return nil, err
 		}
-		conn.Close()
 	}
+	closeConns()
 	return db, nil
 }
 

@@ -4,6 +4,7 @@ import (
 	"database/sql"
 	"os"
 	"path/filepath"
+	"strings"
 	"testing"
 	"time"
 
@@ -117,5 +118,26 @@ func TestDropRefreshSealedKeepsRow(t *testing.T) {
 	p, err := Load(db)
 	if err != nil || p.RefreshSealed != nil || p.SecretSealed == nil {
 		t.Fatalf("refresh must be cleared while secret kept: %+v %v", p, err)
+	}
+}
+
+func TestTimestampLayoutRFC3339AndLegacyParse(t *testing.T) {
+	now := time.Date(2026, 12, 28, 8, 30, 45, 123000000, time.UTC)
+	formatted := now.UTC().Format(tsLayout)
+	if formatted != "2026-12-28T08:30:45.123Z" {
+		t.Fatalf("tsLayout must produce valid RFC3339 UTC millis, got %q", formatted)
+	}
+	if strings.Count(formatted, "Z") != 1 {
+		t.Fatalf("malformed duplicate Z in timestamp: %q", formatted)
+	}
+	if _, err := time.Parse(time.RFC3339, formatted); err != nil {
+		t.Fatalf("formatted timestamp must parse with stdlib time.RFC3339: %v", err)
+	}
+	// 新格式与旧 <=2.8.1 畸形格式均须可由 parseTS 正确回读
+	for _, raw := range []string{"2026-12-28T08:30:45.123Z", "2026-12-28T08:30:45Z.000Z", "2026-12-28T08:30:45Z"} {
+		parsed := parseTS(sql.NullString{String: raw, Valid: true})
+		if parsed.IsZero() || parsed.Year() != 2026 || parsed.Month() != 12 || parsed.Day() != 28 {
+			t.Fatalf("parseTS(%q) failed: %v", raw, parsed)
+		}
 	}
 }
