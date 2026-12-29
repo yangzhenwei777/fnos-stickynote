@@ -2,6 +2,7 @@ import { Table, TableView, createColGroup } from '@tiptap/extension-table'
 import { TableMap } from '@tiptap/pm/tables'
 import { mergeAttributes } from '@tiptap/core'
 import { percentsFromPx } from '@/utils/tableColPct'
+import { normalizeRowHeight, TABLE_ROW_HEIGHT_MIN } from './tableExt'
 
 // tablePctView.js — 表格渲染层「列宽比例投影」（v2.2.2 R4，方案 A）+ 表格整体宽度调节（v2.8.1）。
 //
@@ -128,18 +129,56 @@ export function colWidthsFromTableNode (node) {
   return widths
 }
 
-/** 官方 TableView 子类：列宽投影为百分比 + 表格整体宽度 + 右边缘拖拽调节把手 */
+function setStyleIfChanged (el, prop, value) {
+  if (!el || !el.style) return
+  if (el.style[prop] !== value) el.style[prop] = value
+}
+
+function getDirectTableRows (tableEl) {
+  if (!tableEl) return []
+  const rows = []
+  for (const child of Array.from(tableEl.children || [])) {
+    const tag = child.tagName && child.tagName.toUpperCase()
+    if (tag === 'TR') {
+      rows.push(child)
+    } else if (tag === 'THEAD' || tag === 'TBODY' || tag === 'TFOOT') {
+      for (const tr of Array.from(child.children || [])) {
+        if (tr.tagName && tr.tagName.toUpperCase() === 'TR') rows.push(tr)
+      }
+    }
+  }
+  return rows
+}
+
+/** 官方 TableView 子类：列宽投影为百分比 + 表格整体宽度/行高拖拽把手 + 单行下边框调高 */
 export class PctTableView extends TableView {
   constructor (node, cellMinWidth, view, HTMLAttributes = {}) {
     super(node, cellMinWidth, view, HTMLAttributes)
     this.view = view
     this._draggingWidth = false
+    this._draggingHeight = false
+    this._draggingRow = false
     this._widthHandle = null
     this._widthBadge = null
+    this._heightHandle = null
+    this._heightBadge = null
+    this._rowResizeLine = null
+    this._rowResizeBadge = null
+    this._activeRowIndex = -1
+    this._activeRowEl = null
     this._onHandleMouseDown = null
+    this._onHeightHandleMouseDown = null
+    this._onHandleMouseEnter = () => {
+      if (!this._draggingRow) this._hideRowResizeLine()
+    }
+    this._onRowLineMouseDown = null
+    this._onTableMouseMove = null
+    this._onWrapperMouseLeave = null
     this._onWindowMouseMove = null
     this._onWindowMouseUp = null
     this._setupWidthHandle()
+    this._setupHeightHandle()
+    this._setupRowResize()
     this.applyColPercents()
   }
 
@@ -172,16 +211,18 @@ export class PctTableView extends TableView {
       this._draggingWidth = true
       let latestPct = currentPct
       handle.classList.add('is-dragging')
-      badge.textContent = `${latestPct}%`
+      const formatWidthBadge = (pct) => `宽度 ${pct}% (${Math.round(wrapperW * pct / 100)}px)`
+      badge.textContent = formatWidthBadge(latestPct)
 
       this._onWindowMouseMove = (moveEvent) => {
         const dx = moveEvent.clientX - startX
         const rawPct = Math.round(((startW + dx) / wrapperW) * 100)
         const clamped = Math.max(minPct, Math.min(TABLE_WIDTH_MAX, rawPct))
-        latestPct = snapTableWidth(clamped)
+        // 默认 1% 平滑无死区跟手，仅按住 Shift 时吸附 35/50/75/100 预设档位
+        latestPct = moveEvent.shiftKey ? snapTableWidth(clamped) : clamped
         this.table.style.width = `${latestPct}%`
         this._positionWidthHandle(latestPct)
-        badge.textContent = `${latestPct}%`
+        badge.textContent = formatWidthBadge(latestPct)
       }
 
       this._onWindowMouseUp = () => {
@@ -207,6 +248,7 @@ export class PctTableView extends TableView {
     }
 
     handle.addEventListener('mousedown', this._onHandleMouseDown)
+    handle.addEventListener('mouseenter', this._onHandleMouseEnter)
     this.dom.appendChild(handle)
     this._widthHandle = handle
     this._widthBadge = badge
@@ -223,43 +265,329 @@ export class PctTableView extends TableView {
     }
   }
 
+  _setupHeightHandle () {
+    if (!this.dom || typeof document === 'undefined') return
+    if (this.view && this.view.editable === false) return
+    const handle = document.createElement('div')
+    handle.className = 'sn-table-height-handle'
+    handle.setAttribute('contenteditable', 'false')
+    handle.setAttribute('role', 'separator')
+    handle.setAttribute('aria-orientation', 'horizontal')
+    handle.setAttribute('title', '拖动调节表格高度')
+
+    const badge = document.createElement('span')
+    badge.className = 'sn-table-height-badge'
+    handle.appendChild(badge)
+
+    this._onHeightHandleMouseDown = (e) => {
+      if (e.button !== 0) return
+      e.preventDefault()
+      e.stopPropagation()
+      const trs = getDirectTableRows(this.table)
+      if (!trs.length) return
+      const rowCount = trs.length
+      const startY = e.clientY
+      // 若所有行已统一设置显式行高则以该值为基准，否则以当前表格平均实测行高为基准
+      const explicitHeights = []
+      for (let r = 0; r < this.node.childCount; r++) {
+        explicitHeights.push(normalizeRowHeight(this.node.child(r).attrs?.rowHeight))
+      }
+      const isUniform = explicitHeights.length > 0 &&
+        explicitHeights[0] !== null &&
+        explicitHeights.every((h) => h === explicitHeights[0])
+      const tableH = this.table.getBoundingClientRect().height || (rowCount * 64)
+      const startRowH = isUniform
+        ? explicitHeights[0]
+        : (normalizeRowHeight(tableH / rowCount) || 64)
+
+      this._draggingHeight = true
+      this._hideRowResizeLine()
+      for (const tr of trs) {
+        tr.dataset.snDraggingHeight = '1'
+      }
+      let latestRowH = startRowH
+      handle.classList.add('is-dragging')
+      badge.textContent = `行高 ${latestRowH}px`
+
+      this._onWindowMouseMove = (moveEvent) => {
+        const dy = moveEvent.clientY - startY
+        latestRowH = normalizeRowHeight(startRowH + dy / Math.max(1, rowCount)) || TABLE_ROW_HEIGHT_MIN
+        for (const tr of trs) {
+          tr.style.height = `${latestRowH}px`
+        }
+        badge.textContent = `行高 ${latestRowH}px`
+      }
+
+      this._onWindowMouseUp = () => {
+        this._cleanupDragListeners()
+        this._draggingHeight = false
+        for (const tr of trs) {
+          delete tr.dataset.snDraggingHeight
+        }
+        handle.classList.remove('is-dragging')
+        if (!this.view) return
+        const tablePos = findTablePosByDom(this.view, this.table)
+        if (tablePos < 0) return
+        const curNode = this.view.state.doc.nodeAt(tablePos)
+        if (!curNode || curNode.type.name !== 'table') return
+        const tr = this.view.state.tr
+        let changed = false
+        let offset = tablePos + 1
+        for (let r = 0; r < curNode.childCount; r++) {
+          const rowNode = curNode.child(r)
+          if (normalizeRowHeight(rowNode.attrs?.rowHeight) !== latestRowH) {
+            tr.setNodeMarkup(offset, undefined, { ...rowNode.attrs, rowHeight: latestRowH })
+            changed = true
+          }
+          offset += rowNode.nodeSize
+        }
+        if (changed) this.view.dispatch(tr)
+      }
+
+      window.addEventListener('mousemove', this._onWindowMouseMove)
+      window.addEventListener('mouseup', this._onWindowMouseUp)
+    }
+
+    handle.addEventListener('mousedown', this._onHeightHandleMouseDown)
+    handle.addEventListener('mouseenter', this._onHandleMouseEnter)
+    this.dom.appendChild(handle)
+    this._heightHandle = handle
+    this._heightBadge = badge
+  }
+
+  _hideRowResizeLine () {
+    if (!this._rowResizeLine) return
+    this._rowResizeLine.classList.remove('is-visible', 'is-dragging')
+    this._activeRowIndex = -1
+    this._activeRowEl = null
+  }
+
+  _setupRowResize () {
+    if (!this.dom || !this.table || typeof document === 'undefined') return
+    if (this.view && this.view.editable === false) return
+
+    const line = document.createElement('div')
+    line.className = 'sn-row-resize-line'
+    line.setAttribute('contenteditable', 'false')
+    line.setAttribute('role', 'separator')
+    line.setAttribute('aria-orientation', 'horizontal')
+    line.setAttribute('title', '拖动调节该行高度')
+
+    const badge = document.createElement('span')
+    badge.className = 'sn-row-resize-badge'
+    line.appendChild(badge)
+
+    this._onTableMouseMove = (e) => {
+      if (this._draggingWidth || this._draggingHeight || this._draggingRow) return
+      if (this.view && this.view.editable === false) return
+      if (this.view?.dom?.classList?.contains('resize-cursor')) {
+        this._hideRowResizeLine()
+        return
+      }
+      const target = e.target
+      if (!(target instanceof Element)) return
+      if (target.closest('.sn-table-width-handle, .sn-table-height-handle, .table-plus-btn, .column-resize-handle')) {
+        this._hideRowResizeLine()
+        return
+      }
+      const cell = target.closest('td, th')
+      if (!cell || cell.closest('table') !== this.table) {
+        this._hideRowResizeLine()
+        return
+      }
+      const trs = getDirectTableRows(this.table)
+      const cellTr = cell.closest('tr')
+      const baseIdx = trs.indexOf(cellTr)
+      if (baseIdx < 0) {
+        this._hideRowResizeLine()
+        return
+      }
+      const rsRaw = parseInt(cell.getAttribute('rowspan') || '1', 10)
+      const rowspan = Number.isFinite(rsRaw) && rsRaw > 1 ? rsRaw : 1
+      const targetIdx = Math.min(trs.length - 1, baseIdx + rowspan - 1)
+      const targetTr = trs[targetIdx]
+      if (!targetTr) {
+        this._hideRowResizeLine()
+        return
+      }
+      const cellRect = cell.getBoundingClientRect()
+      // 避让列宽拖拽热区（单元格左右 ±6px），防止边角位置与列宽把手互相抢焦
+      if (e.clientX - cellRect.left <= 6 || cellRect.right - e.clientX <= 6) {
+        this._hideRowResizeLine()
+        return
+      }
+      const rowRect = targetTr.getBoundingClientRect()
+      if (Math.abs(e.clientY - rowRect.bottom) > 5) {
+        this._hideRowResizeLine()
+        return
+      }
+      // 避让首列下边框中点的快速增行 + 按钮
+      const rowCells = Array.from(cellTr.children).filter((el) => el.tagName === 'TD' || el.tagName === 'TH')
+      if (rowCells[0] === cell) {
+        if (Math.abs(e.clientX - (cellRect.left + cellRect.width / 2)) <= 14) {
+          this._hideRowResizeLine()
+          return
+        }
+      }
+      const tableRect = this.table.getBoundingClientRect()
+      // 末行底部居中区域让位给整表高度拖拽把手
+      if (targetIdx === trs.length - 1 && Math.abs(e.clientX - (tableRect.left + tableRect.width / 2)) <= 36) {
+        this._hideRowResizeLine()
+        return
+      }
+      const wrapperRect = this.dom.getBoundingClientRect()
+      const maxLineW = this.dom.clientWidth > 0 ? this.dom.clientWidth : Math.round(tableRect.width)
+      line.style.top = `${Math.round(rowRect.bottom - wrapperRect.top)}px`
+      line.style.left = `${Math.round(tableRect.left - wrapperRect.left)}px`
+      line.style.width = `${Math.min(Math.round(tableRect.width), maxLineW)}px`
+      line.classList.add('is-visible')
+      this._activeRowIndex = targetIdx
+      this._activeRowEl = targetTr
+    }
+
+    this._onWrapperMouseLeave = () => {
+      if (!this._draggingRow) this._hideRowResizeLine()
+    }
+
+    this._onRowLineMouseDown = (e) => {
+      if (e.button !== 0) return
+      if (this._activeRowIndex < 0 || !this._activeRowEl) return
+      e.preventDefault()
+      e.stopPropagation()
+
+      const rowIdx = this._activeRowIndex
+      const rowEl = this._activeRowEl
+      const startY = e.clientY
+      const startH = Math.round(rowEl.getBoundingClientRect().height) || 64
+      let latestH = normalizeRowHeight(startH) || TABLE_ROW_HEIGHT_MIN
+
+      this._draggingRow = true
+      rowEl.dataset.snDraggingHeight = '1'
+      line.classList.add('is-visible', 'is-dragging')
+      badge.textContent = `第 ${rowIdx + 1} 行 · ${latestH}px`
+
+      this._onWindowMouseMove = (moveEvent) => {
+        const dy = moveEvent.clientY - startY
+        latestH = normalizeRowHeight(startH + dy) || TABLE_ROW_HEIGHT_MIN
+        rowEl.style.height = `${latestH}px`
+        const rowRect = rowEl.getBoundingClientRect()
+        const wrapperRect = this.dom.getBoundingClientRect()
+        line.style.top = `${Math.round(rowRect.bottom - wrapperRect.top)}px`
+        badge.textContent = `第 ${rowIdx + 1} 行 · ${latestH}px`
+      }
+
+      this._onWindowMouseUp = () => {
+        this._cleanupDragListeners()
+        this._draggingRow = false
+        delete rowEl.dataset.snDraggingHeight
+        this._hideRowResizeLine()
+        if (!this.view) return
+        const tablePos = findTablePosByDom(this.view, this.table)
+        if (tablePos < 0) return
+        const curNode = this.view.state.doc.nodeAt(tablePos)
+        if (!curNode || curNode.type.name !== 'table' || rowIdx >= curNode.childCount) return
+        let offset = tablePos + 1
+        for (let r = 0; r < rowIdx; r++) {
+          offset += curNode.child(r).nodeSize
+        }
+        const rowNode = curNode.child(rowIdx)
+        if (!rowNode || normalizeRowHeight(rowNode.attrs?.rowHeight) === latestH) return
+        const tr = this.view.state.tr.setNodeMarkup(offset, undefined, {
+          ...rowNode.attrs,
+          rowHeight: latestH
+        })
+        this.view.dispatch(tr)
+      }
+
+      window.addEventListener('mousemove', this._onWindowMouseMove)
+      window.addEventListener('mouseup', this._onWindowMouseUp)
+    }
+
+    this.table.addEventListener('mousemove', this._onTableMouseMove)
+    this.dom.addEventListener('mouseleave', this._onWrapperMouseLeave)
+    line.addEventListener('mousedown', this._onRowLineMouseDown)
+    this.dom.appendChild(line)
+    this._rowResizeLine = line
+    this._rowResizeBadge = badge
+  }
+
   _positionWidthHandle (pct) {
-    if (!this._widthHandle) return
     const p = pct || 100
-    this._widthHandle.style.left = p >= 100 ? 'calc(100% - 6px)' : `calc(${p}% - 4px)`
+    if (this._widthHandle) {
+      // 100% 宽时把手宽 12px，left=calc(100% - 12px) 避免右溢触发 .tableWrapper 横向滚动条
+      const nextLeft = p >= 100 ? 'calc(100% - 12px)' : `calc(${p}% - 6px)`
+      setStyleIfChanged(this._widthHandle, 'left', nextLeft)
+    }
+    if (this._heightHandle) {
+      setStyleIfChanged(this._heightHandle, 'width', `${p}%`)
+    }
+  }
+
+  ignoreMutation (mutation) {
+    // v2.8.3-5：拖动整表高度或单行高度期间会直接写 <tr> 内联 style.height 做 1:1 实时预览；
+    // 父类 TableView.ignoreMutation 对 contentDOM(<tbody>) 内部返回 false，会导致 ProseMirror
+    // DOMObserver 逐帧回滚 tr.style.height（表现为“拖动空气、松手才跳变”）。拖拽期间显式放行。
+    if ((this._draggingHeight || this._draggingRow) && mutation.type === 'attributes' && mutation.attributeName === 'style') {
+      const target = mutation.target
+      if (target && target.nodeName === 'TR' && this.table && this.table.contains(target)) {
+        return true
+      }
+    }
+    return typeof super.ignoreMutation === 'function' ? super.ignoreMutation(mutation) : false
+  }
+
+  _syncColCount (count) {
+    if (!this.colgroup || typeof document === 'undefined') return
+    const target = Math.max(0, Number(count) || 0)
+    while (this.colgroup.children.length < target) {
+      this.colgroup.appendChild(document.createElement('col'))
+    }
+    while (this.colgroup.children.length > target) {
+      this.colgroup.lastChild.remove()
+    }
   }
 
   update (node) {
     if (node.type !== this.node.type) return false
-    const ok = super.update(node)
-    if (!ok) return false
+    // 不调父类 TableView.update()，避免其内部 updateColumns() 先把 table.style.width 清空
+    // （导致 50% 表宽瞬间回退为 CSS 100% 引发闪宽与多次无意义回流），直接由 applyColPercents 幂等维护。
+    this.node = node
     this.applyColPercents()
     return true
   }
 
-  /** 取代官方 px 列宽：col 写百分比，表格按 tableWidth 渲染 */
+  /** 取代官方 px 列宽：col 写百分比，表格按 tableWidth 渲染（全属性脏检查，零无效 DOM 写入） */
   applyColPercents () {
     const tablePct = normalizeTableWidth(this.node.attrs?.tableWidth)
     const widthCss = tablePct ? `${tablePct}%` : '100%'
-    const pct = percentsFromPx(colWidthsFromTableNode(this.node))
+    const rawWidths = colWidthsFromTableNode(this.node)
+    this._syncColCount(rawWidths.length)
+    const pct = percentsFromPx(rawWidths)
     const cols = this.colgroup ? this.colgroup.children : null
     if (!pct || !cols || cols.length !== pct.length) {
       // 无显式列宽（从未拖过内部列）→ 保持自定义总宽（若有），否则交回自适应
-      this.table.style.tableLayout = ''
-      this.table.style.width = widthCss
-      this.table.style.maxWidth = '100%'
-      this.table.style.minWidth = ''
+      if (cols) {
+        const minCol = `${this.cellMinWidth || 25}px`
+        for (let i = 0; i < cols.length; i += 1) {
+          setStyleIfChanged(cols[i], 'width', '')
+          setStyleIfChanged(cols[i], 'minWidth', minCol)
+        }
+      }
+      setStyleIfChanged(this.table, 'tableLayout', '')
+      setStyleIfChanged(this.table, 'width', widthCss)
+      setStyleIfChanged(this.table, 'maxWidth', '100%')
+      setStyleIfChanged(this.table, 'minWidth', '')
       this._positionWidthHandle(tablePct || 100)
       return
     }
     for (let i = 0; i < cols.length; i += 1) {
-      cols[i].style.width = `${pct[i]}%`
-      cols[i].style.minWidth = ''
+      setStyleIfChanged(cols[i], 'width', `${pct[i]}%`)
+      setStyleIfChanged(cols[i], 'minWidth', '')
     }
-    this.table.style.width = widthCss
-    this.table.style.maxWidth = '100%'
-    this.table.style.minWidth = ''
-    this.table.style.tableLayout = 'fixed'
+    setStyleIfChanged(this.table, 'width', widthCss)
+    setStyleIfChanged(this.table, 'maxWidth', '100%')
+    setStyleIfChanged(this.table, 'minWidth', '')
+    setStyleIfChanged(this.table, 'tableLayout', 'fixed')
     this._positionWidthHandle(tablePct || 100)
   }
 
@@ -268,9 +596,33 @@ export class PctTableView extends TableView {
     if (this._widthHandle && this._onHandleMouseDown) {
       this._widthHandle.removeEventListener('mousedown', this._onHandleMouseDown)
     }
+    if (this._widthHandle && this._onHandleMouseEnter) {
+      this._widthHandle.removeEventListener('mouseenter', this._onHandleMouseEnter)
+    }
+    if (this._heightHandle && this._onHeightHandleMouseDown) {
+      this._heightHandle.removeEventListener('mousedown', this._onHeightHandleMouseDown)
+    }
+    if (this._heightHandle && this._onHandleMouseEnter) {
+      this._heightHandle.removeEventListener('mouseenter', this._onHandleMouseEnter)
+    }
+    if (this._rowResizeLine && this._onRowLineMouseDown) {
+      this._rowResizeLine.removeEventListener('mousedown', this._onRowLineMouseDown)
+    }
+    if (this.table && this._onTableMouseMove) {
+      this.table.removeEventListener('mousemove', this._onTableMouseMove)
+    }
+    if (this.dom && this._onWrapperMouseLeave) {
+      this.dom.removeEventListener('mouseleave', this._onWrapperMouseLeave)
+    }
     this._widthHandle?.remove()
     this._widthHandle = null
     this._widthBadge = null
+    this._heightHandle?.remove()
+    this._heightHandle = null
+    this._heightBadge = null
+    this._rowResizeLine?.remove()
+    this._rowResizeLine = null
+    this._rowResizeBadge = null
     if (typeof super.destroy === 'function') super.destroy()
   }
 }

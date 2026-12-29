@@ -1,4 +1,4 @@
-import { TableCell, TableHeader } from '@tiptap/extension-table'
+import { TableCell, TableHeader, TableRow } from '@tiptap/extension-table'
 
 // tableExt.js — 表格单元格列宽回读扩展（v2.2.2 R3）。
 //
@@ -166,3 +166,76 @@ function withColWidthParser (Base) {
 
 export const StickyTableCell = withColWidthParser(TableCell)
 export const StickyTableHeader = withColWidthParser(TableHeader)
+
+// v2.8.3-3 表格行高调节：允许 28px ~ 400px 整数像素，null 表示默认自适应高度
+export const TABLE_ROW_HEIGHT_MIN = 28
+export const TABLE_ROW_HEIGHT_MAX = 400
+export const TABLE_ROW_HEIGHT_STEP = 8
+
+const ROW_HEIGHT_PX_RE = /^(\d+(?:\.\d+)?)(?:px)?$/i
+
+/**
+ * 规范化表格行高（px）：返回 28~400 整数；空值或非法值返回 null（恢复默认自适应）。
+ * @param {string|number|null|undefined} raw
+ * @returns {number|null}
+ */
+export function normalizeRowHeight (raw) {
+  if (raw === null || raw === undefined || raw === '') return null
+  let num = NaN
+  if (typeof raw === 'number') {
+    num = raw
+  } else if (typeof raw === 'string') {
+    const m = ROW_HEIGHT_PX_RE.exec(raw.trim())
+    if (m) num = parseFloat(m[1])
+  }
+  if (!Number.isFinite(num) || num <= 0) return null
+  return Math.round(Math.max(TABLE_ROW_HEIGHT_MIN, Math.min(TABLE_ROW_HEIGHT_MAX, num)))
+}
+
+/** 扩展 TableRow：支持 rowHeight 属性（序列化为 <tr style="height: Npx">）及拖拽期实时预览放行 */
+export const StickyTableRow = TableRow.extend({
+  addAttributes () {
+    return {
+      ...(this.parent ? this.parent() : {}),
+      rowHeight: {
+        default: null,
+        parseHTML: (element) => normalizeRowHeight(element?.style?.height || element?.getAttribute?.('height')),
+        renderHTML: (attrs) => {
+          const h = normalizeRowHeight(attrs?.rowHeight)
+          return h ? { style: `height: ${h}px` } : {}
+        }
+      }
+    }
+  },
+
+  addNodeView () {
+    return ({ node }) => {
+      let curNode = node
+      const dom = document.createElement('tr')
+      const applyHeight = (n) => {
+        const h = normalizeRowHeight(n.attrs?.rowHeight)
+        const next = h ? `${h}px` : ''
+        if (dom.style.height !== next) dom.style.height = next
+      }
+      applyHeight(curNode)
+      return {
+        dom,
+        contentDOM: dom,
+        update (updatedNode) {
+          if (updatedNode.type !== curNode.type) return false
+          curNode = updatedNode
+          if (dom.dataset.snDraggingHeight !== '1') {
+            applyHeight(curNode)
+          }
+          return true
+        },
+        ignoreMutation (mutation) {
+          return dom.dataset.snDraggingHeight === '1' &&
+            mutation.type === 'attributes' &&
+            (mutation.attributeName === 'style' || mutation.attributeName === 'data-sn-dragging-height') &&
+            mutation.target === dom
+        }
+      }
+    }
+  }
+})

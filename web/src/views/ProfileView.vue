@@ -84,6 +84,15 @@
           <div
             v-if="IS_DESKTOP"
             class="menu-item"
+            :class="{ active: activeTab === 'desktop-settings' }"
+            @click="activeTab = 'desktop-settings'"
+          >
+            <el-icon><Setting /></el-icon>
+            <span>桌面设置</span>
+          </div>
+          <div
+            v-if="IS_DESKTOP"
+            class="menu-item"
             :class="{ active: activeTab === 'account' }"
             @click="activeTab = 'account'"
           >
@@ -162,6 +171,13 @@
         </div>
 
         <div
+          v-else-if="IS_DESKTOP && activeTab === 'desktop-settings'"
+          class="tab-panel"
+        >
+          <DesktopSettingsCard />
+        </div>
+
+        <div
           v-else-if="activeTab === 'account'"
           class="tab-panel"
         >
@@ -192,6 +208,7 @@ import { IS_DESKTOP } from '@/api/local/transport'
 import PortableBackupCard from '@/components/PortableBackupCard.vue'
 import ConflictCenterCard from '@/components/ConflictCenterCard.vue'
 import DesktopAccountCard from '@/components/DesktopAccountCard.vue'
+import DesktopSettingsCard from '@/components/DesktopSettingsCard.vue'
 import ProfilePasswordPanel from '@/components/profile/ProfilePasswordPanel.vue'
 import ProfileSecurityPanel from '@/components/profile/ProfileSecurityPanel.vue'
 import ProfileQuotaPanel from '@/components/profile/ProfileQuotaPanel.vue'
@@ -199,7 +216,7 @@ import ProfileSharesPanel from '@/components/profile/ProfileSharesPanel.vue'
 import ProfileTotpPanel from '@/components/profile/ProfileTotpPanel.vue'
 import ProfileDevicesPanel from '@/components/profile/ProfileDevicesPanel.vue'
 import WindowLockPanel from '@/components/profile/WindowLockPanel.vue'
-import { UserFilled, Key, QuestionFilled, TrendCharts, FolderOpened, Refresh, Connection, Share, Lock, Monitor } from '@element-plus/icons-vue'
+import { UserFilled, Key, QuestionFilled, TrendCharts, FolderOpened, Refresh, Connection, Share, Lock, Monitor, Setting } from '@element-plus/icons-vue'
 import '@/styles/profile-panels.css'
 
 const activeTab = ref('quota')

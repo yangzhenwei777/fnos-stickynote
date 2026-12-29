@@ -147,6 +147,20 @@ export namespace main {
 		    return a;
 		}
 	}
+	export class DesktopPrefs {
+	    close_behavior: string;
+	    close_prompt_seen: boolean;
+	
+	    static createFrom(source: any = {}) {
+	        return new DesktopPrefs(source);
+	    }
+	
+	    constructor(source: any = {}) {
+	        if ('string' === typeof source) source = JSON.parse(source);
+	        this.close_behavior = source["close_behavior"];
+	        this.close_prompt_seen = source["close_prompt_seen"];
+	    }
+	}
 	export class OutboxPage {
 	    items: synclocal.OutboxOp[];
 	    counts: Record<string, number>;

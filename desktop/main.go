@@ -30,6 +30,8 @@ import (
 	"stickynote/app"
 	"stickynote/database"
 	"strings"
+	"sync"
+	"sync/atomic"
 	"time"
 )
 
@@ -129,6 +131,14 @@ type LocalService struct {
 	sessionRestored bool   // 冷启动设备会话恢复成功（AuthStatus 可见性）
 	sessionKicked   bool   // v2.8.1-10：服务端已明确下线本设备（SESSION_REVOKED）
 	unlockedSecret  []byte // 刀 3：PIN 解锁得到的 device_secret（仅内存）
+
+	prefsMu   sync.Mutex
+	prefs     DesktopPrefs
+	uiMounted atomic.Bool
+	allowQuit atomic.Bool
+	trayMu    sync.Mutex
+	tray      *trayController
+	stopWake  func()
 }
 
 func NewLocalService(profileDir string) *LocalService {
@@ -142,6 +152,7 @@ func NewLocalService(profileDir string) *LocalService {
 		userID:    1,
 	}
 	lsInstance = ls // 刀 3：mountWorker 等包级路径回写会话态用
+	ls.initDesktopPrefs()
 	// 2.7.3-1：加载本机档案目录内跨代保留的受信任自签证书指纹表（优先于 restoreDeviceSession）
 	if err := synclocal.InitTrustedCertStore(profileDir); err != nil {
 		log.Printf("[tls] load trusted certs failed: %v", err)
@@ -162,6 +173,7 @@ var lsInstance *LocalService
 
 func (l *LocalService) Startup(ctx context.Context) {
 	l.ctx = ctx
+	l.startTrayAndWake()
 	// 后台同步调度器随壳启动（批次8-Alt 刀3）。是否真跑由 Allow 门决定：未持票/离线单机态
 	// 一律零副作用，所以"启动即挂调度器"不等于"启动即联网"。
 	startScheduler(l)
@@ -255,7 +267,8 @@ func main() {
 	if release, ok := acquireSingleInstance(dir); ok {
 		defer release()
 	} else {
-		log.Printf("[single-instance] 已有实例在运行，本进程退出（避免并发换票触发族重放吊销）")
+		log.Printf("[single-instance] 已有实例在运行，唤醒现有窗口并退出本进程（避免并发换票触发族重放吊销）")
+		signalExistingInstance(dir)
 		return
 	}
 	// v21.196 O1：GUI 程序无控制台，日志只进stdout → 用户侧完全拿不到。
@@ -416,8 +429,10 @@ func main() {
 			Handler:    desktopSPAFallback{},
 			Middleware: desktopUploadAssetMiddleware(filepath.Join(dir, "uploads")),
 		},
-		OnStartup: ls.Startup,
+		OnStartup:     ls.Startup,
+		OnBeforeClose: ls.BeforeClose,
 		OnShutdown: func(context.Context) {
+			ls.stopTrayAndWake()
 			// 正常关机清除启动哨兵 in_flight，避免用户刚打开即正常关闭被误判为崩溃。
 			markStartupCleanExit(dir)
 			// v21.203：关机收口必须走 gracefulShutdown（先取消 → 再停调度器），

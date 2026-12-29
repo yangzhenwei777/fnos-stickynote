@@ -38,6 +38,7 @@ var (
 	plainNumberAttrRe       = regexp.MustCompile(`^\d{1,5}$`)
 	tableSpanAttrRe         = regexp.MustCompile(`^[1-9]\d?$`)
 	tableWidthStyleRe       = regexp.MustCompile(`^(?:100|[1-9]\d?)(?:\.\d{1,2})?%$`)
+	tableRowHeightStyleRe   = regexp.MustCompile(`^(?:2[89]|[3-9]\d|[1-3]\d{2}|400)px$`)
 	lineHeightStyleRe       = regexp.MustCompile(`^(?:[12](?:\.\d{1,2})?|3(?:\.0{1,2})?)$`)
 	attachmentTypeAttrRe    = regexp.MustCompile(`^attachment$`)
 	attachmentSrcAttrRe     = regexp.MustCompile(`^/uploads/[0-9a-fA-F-]{36}\.(?:jpg|jpeg|png|apng|gif|webp|pdf|doc|docx|xls|xlsx|ppt|pptx|txt|md|csv|json|xml|yaml|yml|log|zip|7z|rar|mp3|wav|m4a|mp4|mov|webm)$`)
@@ -79,6 +80,8 @@ func BuildContentPolicy(allowExternalImg bool) *bluemonday.Policy {
 	p.AllowStyles("width", "min-width").OnElements("col")
 	// v2.8.1-2：放行 table 整体百分比宽度（如 style="width: 35%" / "75%"），确保新建默认宽与自定义调宽落库不丢失
 	p.AllowStyles("width").Matching(tableWidthStyleRe).OnElements("table")
+	// v2.8.3-3：放行表格行 tr 显式像素高度（28px ~ 400px），确保手动调高/自定义行高落库持久化
+	p.AllowStyles("height").Matching(tableRowHeightStyleRe).OnElements("tr")
 	p.AllowNoAttrs().OnElements("colgroup", "col")
 
 	// v2.2.2 R2（用户实测：拖宽保存成功、重新编辑却回到初始宽度）：列宽持久化第二通道——

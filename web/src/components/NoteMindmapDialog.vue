@@ -86,7 +86,7 @@
             <button
               type="button"
               class="sn-mm-tool-btn"
-              title="全部展开分支"
+              title="全部展开分支；全部分支已展开时再点展开全部正文"
               @click="expandAllBranches"
             >
               全部展开
@@ -94,7 +94,7 @@
             <button
               type="button"
               class="sn-mm-tool-btn"
-              title="折叠二级及以下分支"
+              title="收起正文并折叠下级分支；再点折叠至根节点"
               @click="collapseBranches"
             >
               全部折叠
@@ -255,8 +255,8 @@
                 ]"
                 :transform="`translate(${node.x}, ${node.y})`"
                 @mousedown.stop
-                @click="onNodeClick(node)"
-                @contextmenu.prevent.stop="openNodeMenu($event, node)"
+                @click="onNodeClick(node.id)"
+                @contextmenu.prevent.stop="openNodeMenu($event, node.id)"
               >
                 <rect
                   class="sn-mm-node-rect"
@@ -309,7 +309,7 @@
                 <g
                   v-if="node.headingIndex >= 0"
                   class="sn-mm-locate-btn"
-                  :transform="`translate(${node.width - 20}, 6)`"
+                  :transform="`translate(${node.width - 24}, 6)`"
                   @click.stop="locateHeading(node.headingIndex)"
                 >
                   <title>定位到正文标题</title>
@@ -329,15 +329,17 @@
                   />
                 </g>
 
+                <!-- v2.8.3-1：右侧边缘把手全节点可用；左侧分支节点同时提供左边缘把手，双边均可调宽且不与折叠圆点重叠 -->
                 <g
-                  class="sn-mm-resize-handle"
+                  v-if="node.side === 'left'"
+                  class="sn-mm-resize-handle is-left-edge"
                   :class="{ 'is-active': resizingNodeId === node.id }"
-                  :transform="`translate(${node.side === 'left' ? -4 : node.width - 4}, 4)`"
-                  @mousedown.stop.prevent="onNodeResizeStart($event, node)"
+                  transform="translate(-1, 4)"
+                  @mousedown.stop.prevent="onNodeResizeStart($event, node.id, -1)"
                   @click.stop
                   @dblclick.stop.prevent="resetSingleNodeWidth(node.id)"
                 >
-                  <title>拖动调节节点宽度（双击恢复默认）</title>
+                  <title>拖动左边缘调节节点宽度（双击恢复默认）</title>
                   <rect
                     class="sn-mm-resize-hit"
                     width="8"
@@ -345,8 +347,31 @@
                   />
                   <line
                     class="sn-mm-resize-bar"
-                    x1="4"
-                    x2="4"
+                    x1="3"
+                    x2="3"
+                    y1="2"
+                    :y2="Math.max(10, node.height - 10)"
+                  />
+                </g>
+
+                <g
+                  class="sn-mm-resize-handle is-right-edge"
+                  :class="{ 'is-active': resizingNodeId === node.id }"
+                  :transform="`translate(${node.width - 7}, 4)`"
+                  @mousedown.stop.prevent="onNodeResizeStart($event, node.id, 1)"
+                  @click.stop
+                  @dblclick.stop.prevent="resetSingleNodeWidth(node.id)"
+                >
+                  <title>拖动右边缘调节节点宽度（双击恢复默认）</title>
+                  <rect
+                    class="sn-mm-resize-hit"
+                    width="8"
+                    :height="Math.max(12, node.height - 8)"
+                  />
+                  <line
+                    class="sn-mm-resize-bar"
+                    x1="5"
+                    x2="5"
                     y1="2"
                     :y2="Math.max(10, node.height - 10)"
                   />
@@ -618,7 +643,11 @@ function toggleFullscreen() {
   nextTick(fitToView)
 }
 
-function openNodeMenu(e, node) {
+function openNodeMenu(e, nodeId) {
+  const node = typeof nodeId === 'string'
+    ? layout.value.nodes.find((n) => n.id === nodeId)
+    : nodeId
+  if (!node) return
   const vw = window.innerWidth || 1024
   const vh = window.innerHeight || 768
   const estW = 152
@@ -672,12 +701,15 @@ function toggleNodeText(id) {
   expandedTextIds.value = next
 }
 
-function onNodeClick(node) {
+function onNodeClick(nodeId) {
   if (suppressNextNodeClick) {
     suppressNextNodeClick = false
     return
   }
-  if (node.hasExpandableText) {
+  const node = typeof nodeId === 'string'
+    ? layout.value.nodes.find((n) => n.id === nodeId)
+    : nodeId
+  if (node?.hasExpandableText) {
     toggleNodeText(node.id)
   }
 }
@@ -699,15 +731,19 @@ function resetAllNodeWidths() {
   nextTick(fitToView)
 }
 
-function onNodeResizeStart(e, node) {
+function onNodeResizeStart(e, nodeId, dirOverride = 0) {
   closeNodeMenu()
   if (e.button !== 0) return
+  const node = typeof nodeId === 'string'
+    ? layout.value.nodes.find((n) => n.id === nodeId)
+    : nodeId
+  if (!node) return
   resizingNodeId.value = node.id
   resizeState = {
     id: node.id,
     startX: e.clientX,
-    startWidth: node.width,
-    direction: node.side === 'left' ? -1 : 1,
+    startWidth: nodeWidths.value.get(node.id) ?? node.width,
+    direction: dirOverride || (node.side === 'left' ? -1 : 1),
     moved: false
   }
   window.addEventListener('mousemove', onNodeResizeMove)
@@ -741,13 +777,54 @@ function onNodeResizeUp() {
 }
 
 function expandAllBranches() {
-  collapsedIds.value = new Set()
+  // v2.8.3-2 方案 A：两段式联动展开
+  // 1) 若存在被折叠的分支，优先展开全部分支（保持简洁的大纲树视图）；
+  // 2) 若全部分支均已展开，再点一键展开所有节点的正文/超长标题。
+  if (collapsedIds.value.size > 0) {
+    collapsedIds.value = new Set()
+    nextTick(fitToView)
+    return
+  }
+  const expandableIds = layout.value.nodes
+    .filter((n) => n.hasExpandableText)
+    .map((n) => n.id)
+  if (expandableIds.length > 0) {
+    expandedTextIds.value = new Set(expandableIds)
+  }
   nextTick(fitToView)
 }
 
 function collapseBranches() {
-  const ids = collectBranchIds(treeResult.value.root, 1)
-  collapsedIds.value = new Set(ids)
+  // v2.8.3-2 方案 A：两段式联动折叠，兼顾多级标题、单层标题与已折叠根节点
+  const root = treeResult.value.root
+  const rootId = root?.id || 'root'
+  const hasExpandedText = expandedTextIds.value.size > 0
+  const subBranchIds = collectBranchIds(root, 1)
+
+  if (collapsedIds.value.has(rootId)) {
+    if (hasExpandedText) expandedTextIds.value = new Set()
+    nextTick(fitToView)
+    return
+  }
+
+  if (subBranchIds.length > 0) {
+    const allSubCollapsed = subBranchIds.every((id) => collapsedIds.value.has(id))
+    if (!allSubCollapsed || hasExpandedText) {
+      expandedTextIds.value = new Set()
+      collapsedIds.value = new Set(subBranchIds)
+    } else {
+      collapsedIds.value = new Set([rootId])
+    }
+    nextTick(fitToView)
+    return
+  }
+
+  // 单层标题笔记（无二级及以下子分支）：先收起全部已展开正文，若已收起则折叠至根节点
+  if (hasExpandedText) {
+    expandedTextIds.value = new Set()
+  } else if (root?.children?.length > 0) {
+    collapsedIds.value = new Set([rootId])
+  }
   nextTick(fitToView)
 }
 

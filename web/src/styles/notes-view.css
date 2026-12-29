@@ -1190,6 +1190,28 @@ html[data-theme="dark"] .note-pin-divider {
   background: var(--bg-secondary);
   font-weight: 600;
 }
+.view-content :deep(tr[style*="height"] > th),
+.view-content :deep(tr[style*="height"] > td),
+.note-preview-content :deep(tr[style*="height"] > th),
+.note-preview-content :deep(tr[style*="height"] > td) {
+  padding-top: 2px;
+  padding-bottom: 2px;
+  vertical-align: middle;
+  box-sizing: border-box;
+  line-height: 1.45;
+}
+.view-content :deep(tr[style*="height"] > th > p:first-of-type),
+.view-content :deep(tr[style*="height"] > td > p:first-of-type),
+.note-preview-content :deep(tr[style*="height"] > th > p:first-of-type),
+.note-preview-content :deep(tr[style*="height"] > td > p:first-of-type) {
+  margin-top: 0;
+}
+.view-content :deep(tr[style*="height"] > th > p:last-of-type),
+.view-content :deep(tr[style*="height"] > td > p:last-of-type),
+.note-preview-content :deep(tr[style*="height"] > th > p:last-of-type),
+.note-preview-content :deep(tr[style*="height"] > td > p:last-of-type) {
+  margin-bottom: 0;
+}
 
 @keyframes sn-heading-flash {
   0% { background: color-mix(in srgb, var(--primary-color, #2563eb) 24%, transparent); }

@@ -31,7 +31,7 @@ English · [简体中文](README.md)
 - **Simple to deploy**: install the fpk from the fnOS App Center (`amd64` / `arm64`), run Docker, or launch a single binary — no Redis, message queue or external database required.
 - **Built for 24/7 NAS use**: Go + pure-Go SQLite (`CGO_ENABLED=0`) with a minimal idle footprint.
 
-> Latest published release: **2.8.2** (current baseline 2.8.0 established 2026-12-24; previous baseline 2.7.6 read-only). See [Releases](https://github.com/yangzhenwei777/fnos-stickynote/releases) for builds verified on fnOS hardware, the slim portable Windows client and full regression suites.
+> Latest published release: **2.8.3** (current baseline 2.8.0 established 2026-12-24; previous baseline 2.7.6 read-only). See [Releases](https://github.com/yangzhenwei777/fnos-stickynote/releases) for builds verified on fnOS hardware, the slim portable Windows client and full regression suites.
 
 ## Features
 
@@ -124,10 +124,10 @@ docker run -d --name sticky-note \
   -v sticky-note-data:/app/data \
   -e TZ=Asia/Shanghai \
   --restart unless-stopped \
-  davyang/sticky-note:2.8.1
+  davyang/sticky-note:2.8.3
 ```
 
-For production, pin a specific release tag (such as `2.8.1`); `latest` is available for quick evaluation. Data lives in `/app/data` (SQLite, attachments and `.jwt_secret`); back up that directory. The container uses plain TCP mode; the fnOS unix-socket gateway is only used by the fpk deployment.
+For production, pin a specific release tag (such as `2.8.3`); `latest` is available for quick evaluation. Data lives in `/app/data` (SQLite, attachments and `.jwt_secret`); back up that directory. The container uses plain TCP mode; the fnOS unix-socket gateway is only used by the fpk deployment.
 
 ### Standalone binary / Build from source
 
@@ -135,7 +135,7 @@ Requires Go 1.26.12+ and Node.js 22+; the desktop build also needs Wails CLI v2.
 
 ```bash
 make build          # builds release/<version>/sticky-note for current platform
-./release/2.8.1/sticky-note
+./release/2.8.3/sticky-note
 # http://localhost:13389 (the first registered user becomes admin)
 ```
 
@@ -180,7 +180,7 @@ The Windows portable build uses `desktop/scripts/build-desktop.ps1`.
 | Brute force | IP / username / account rate limits, persisted in memory and SQLite; self-registration closed after first admin |
 | Attachments | Magic-number validation; UUID names; resolution pixel-bomb checks; lifecycle state machine & grace-period recovery |
 | Backup | Encrypted `.snbak`; per-file hashes; integrity check before restore; encrypted credentials |
-| Dependencies | Pinned builds and CI; govulncheck / npm audit baseline diff (`npm audit` 0 vulnerabilities in 2.8.0; Go server & desktop baselines each carry 2 unreachable advisories); SBOM delivery |
+| Dependencies | Pinned builds and CI; govulncheck / npm audit baseline diff (`npm audit` 0 vulnerabilities in 2.8.3; Go server & desktop baselines each carry 2 unreachable advisories); SBOM delivery |
 
 The project has completed four rounds of independent third-party security auditing and maintains a vulnerability baseline for known findings. Security-sensitive paths are fail-closed: invalid states, corrupt backups and untrusted attachments are rejected rather than allowed.
 
@@ -206,18 +206,18 @@ flowchart LR
 
 ## Quality
 
-Latest release verification (2.8.0, 2026-12-24):
+Latest release verification (2.8.3, 2026-12-30):
 
 | Gate | Result |
 |---|---|
 | Go tests | server 18 / 18 test packages (22 built) + desktop 7 / 7 packages green (CI runs `-race` and coverage gates); gofmt / vet clean |
-| Frontend unit tests | Vitest 653 / 653 (82 files); ESLint 0 · Stylelint 0 |
-| Integration & E2E suites | Playwright E2E 236 pass / 0 fail (§1–§58); hotspot-lines PASS (FAIL=0, WARN=0) |
+| Frontend unit tests | Vitest 690 / 690 (87 files); ESLint 0 · Stylelint 0 |
+| Integration & E2E suites | smoke 537 / migrate 35 / edge 36 / Playwright E2E 260 pass / 0 fail (§1–§59); hotspot-lines PASS |
 | Real-device fnOS check | Verified on fnOS hardware; dual-arch FPKs (`amd64` + `arm64`) and slim Windows desktop client verified |
-| Desktop release gate | Slim portable zip ~8.5 MB (`exe -version=2.8.0`), system WebView2 + startup crash guard + optional external 156 runtime pack, brand icons and zero-TCP-listener checks GREEN |
+| Desktop release gate | Slim portable zip ~8.6 MB (`exe -version=2.8.3`), system WebView2 + startup crash guard + Redline 29 zero-listen + blank-screen UIA GREEN |
 | Dependencies | Go 74 modules / npm 47 direct dependencies; live `npm audit` 0 vulnerabilities, Go server & desktop `govulncheck` baselines each hold 2 unreachable entries (`GO-2026-5932` / `GO-2026-7038`) |
 
-CI also runs `go test -race` (server + desktop), 21-package coverage gates (15 server + 6 desktop), hotspot-lines & coverage-matrix gates (112 APIs + 13 routes, 0 gaps), zero-warning ESLint & Stylelint, govulncheck / npm audit baseline diff, SBOM gate, Playwright E2E, secret scanning, VERSION/manifest consistency checks, and fpk structure/version assertions.
+CI also runs `go test -race` (server + desktop), 21-package coverage gates (15 server + 6 desktop), hotspot-lines & coverage-matrix gates (118 APIs + 13 routes, 0 gaps), zero-warning ESLint & Stylelint, govulncheck / npm audit baseline diff, SBOM gate, Playwright E2E, secret scanning, VERSION/manifest consistency checks, and fpk structure/version assertions.
 
 ## Design boundaries
 

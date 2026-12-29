@@ -253,8 +253,11 @@ defineEmits(['update:modelValue', 'preview', 'download', 'remove-ref', 'delete-p
 }
 
 .sn-nad-btn {
-  height: 26px;
-  padding: 0 8px;
+  min-height: 26px;
+  height: auto;
+  padding: 3px 8px;
+  line-height: 1.25;
+  white-space: nowrap;
   border: 1px solid var(--border-color, #e6ecf4);
   border-radius: 5px;
   background: var(--bg-primary, #ffffff);

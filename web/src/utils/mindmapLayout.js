@@ -199,8 +199,9 @@ function placeHorizontal(node, x, topY, dir, nodes, edges) {
   node.x = dir >= 0 ? x : x - node.width
   node.y = topY + (node._subH - node.height) / 2
   if (node.hasChildren) {
+    // v2.8.3-1：折叠圆点外移至距节点边缘 13px（半径 9px，留 4px 净空），彻底避免与边缘调宽把手重叠
     node.foldBtn = {
-      x: dir >= 0 ? node.x + node.width + 11 : node.x - 11,
+      x: dir >= 0 ? node.x + node.width + 13 : node.x - 13,
       y: node.y + node.height / 2
     }
   }
@@ -335,7 +336,7 @@ function layoutCatalog(root, nodes, edges) {
     node.x = depth * CAT_INDENT
     node.y = curY
     if (node.hasChildren) {
-      node.foldBtn = { x: node.x + node.width + 11, y: node.y + node.height / 2 }
+      node.foldBtn = { x: node.x + node.width + 13, y: node.y + node.height / 2 }
     }
     nodes.push(node)
     if (parent) {
@@ -385,9 +386,9 @@ export function computeMindmapLayout(root, opts = {}) {
   let maxX = -Infinity
   let maxY = -Infinity
   for (const n of nodes) {
-    minX = Math.min(minX, n.x - 24)
+    minX = Math.min(minX, n.x - 28)
     minY = Math.min(minY, n.y - 24)
-    maxX = Math.max(maxX, n.x + n.width + 28)
+    maxX = Math.max(maxX, n.x + n.width + 32)
     maxY = Math.max(maxY, n.y + n.height + 28)
   }
   if (!Number.isFinite(minX)) {

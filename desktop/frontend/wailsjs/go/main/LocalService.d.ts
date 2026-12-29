@@ -23,6 +23,8 @@ export function CheckRemoteSession():Promise<Record<string, any>>;
 
 export function ClearAllTrustedCerts():Promise<void>;
 
+export function ConfirmCloseAction(arg1:string,arg2:boolean):Promise<void>;
+
 export function ConflictList(arg1:boolean,arg2:number,arg3:number):Promise<main.ConflictPage>;
 
 export function ConflictResolve(arg1:number,arg2:string,arg3:boolean):Promise<synclocal.ResolveResult>;
@@ -66,6 +68,8 @@ export function ExportNoteMD(arg1:number,arg2:string):Promise<string>;
 export function ExportNotesZip(arg1:Array<number>,arg2:boolean):Promise<Record<string, any>>;
 
 export function ForceFullResync():Promise<Record<string, any>>;
+
+export function GetDesktopPrefs():Promise<main.DesktopPrefs>;
 
 export function GetNote(arg1:number):Promise<model.Note>;
 
@@ -151,6 +155,8 @@ export function RepairAttachments():Promise<number>;
 
 export function ReportJSError(arg1:string):Promise<void>;
 
+export function RequestQuit():Promise<void>;
+
 export function ResetRenderSafeMode():Promise<void>;
 
 export function RestoreNote(arg1:number):Promise<Record<string, any>>;
@@ -169,11 +175,15 @@ export function RevokeTrustedCert(arg1:string):Promise<void>;
 
 export function RuntimeStatus():Promise<Record<string, any>>;
 
+export function SetDesktopPrefs(arg1:string,arg2:boolean):Promise<main.DesktopPrefs>;
+
 export function SetUnlockPIN(arg1:string):Promise<void>;
 
 export function SetUserPreference(arg1:string,arg2:any):Promise<Record<string, any>>;
 
 export function SetupStatus():Promise<Record<string, any>>;
+
+export function ShowMainWindow():Promise<void>;
 
 export function SyncDiag():Promise<Record<string, any>>;
 

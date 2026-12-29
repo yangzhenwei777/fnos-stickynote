@@ -328,8 +328,11 @@ defineExpose({ createTrackedBlobUrl, revokeAllBlobUrls, trackedBlobUrls, close }
   display: inline-flex;
   align-items: center;
   gap: 5px;
-  height: 30px;
-  padding: 0 11px;
+  min-height: 30px;
+  height: auto;
+  padding: 4px 11px;
+  line-height: 1.25;
+  white-space: nowrap;
   border: 1px solid var(--border-color, #e6ecf4);
   border-radius: 6px;
   background: var(--bg-primary, #ffffff);

@@ -14,10 +14,13 @@ import { classifyUploadFiles } from '@/utils/attachments'
 import { ATTACHMENT_ACTIONS_KEY } from '@/composables/useAttachmentUploadQueue'
 import { getActiveLineHeight, resolveLineHeightPreset } from './lineHeight'
 import {
+  getTableCellContext,
   isTableBackgroundSelection,
   applyTableCellBackground,
-  collectSelectedTableCells
+  collectSelectedTableCells,
+  stepTableRowHeight
 } from './tableOps'
+import { TABLE_ROW_HEIGHT_STEP } from './tableExt'
 import {
   hasMultiSelection,
   applyMultiToggleMark,
@@ -311,6 +314,49 @@ const canSplitCell = computed(() => {
   return Boolean(props.editor?.can().splitCell())
 })
 
+const tableRowHeightState = computed(() => {
+  trackToolbar()
+  const ed = props.editor
+  if (!ed || !ed.isActive('table')) return null
+  return getTableCellContext(ed.state)
+})
+
+const canIncreaseRowHeight = computed(() => {
+  const ctx = tableRowHeightState.value
+  return Boolean(ctx && ctx.canIncreaseRowHeight !== false)
+})
+
+const canDecreaseRowHeight = computed(() => {
+  const ctx = tableRowHeightState.value
+  return Boolean(ctx && ctx.canDecreaseRowHeight !== false)
+})
+
+const rowHeightIncTitle = computed(() => {
+  const ctx = tableRowHeightState.value
+  if (!ctx) return '增加行高'
+  if (ctx.rowHeightMode === 'uniform' && ctx.rowHeight) return `增加行高（当前 ${ctx.rowHeight}px）`
+  return '增加行高'
+})
+
+const rowHeightDecTitle = computed(() => {
+  const ctx = tableRowHeightState.value
+  if (!ctx) return '减少行高'
+  if (ctx.rowHeightMode === 'uniform' && ctx.rowHeight) return `减少行高（当前 ${ctx.rowHeight}px）`
+  return '减少行高'
+})
+
+function increaseTableRowHeight() {
+  const ed = props.editor
+  if (!ed) return
+  stepTableRowHeight(ed, TABLE_ROW_HEIGHT_STEP)
+}
+
+function decreaseTableRowHeight() {
+  const ed = props.editor
+  if (!ed) return
+  stepTableRowHeight(ed, -TABLE_ROW_HEIGHT_STEP)
+}
+
 // ---- 工具栏命令 ----
 function toggleInlineMark(markName) {
   const ed = props.editor
@@ -579,6 +625,8 @@ async function handleAttachmentSelect(event) {
     inCodeBlock, fontLabel, sizeLabel, applyFont, applySize,
     alignIcon, applyAlign, currentLineHeight, lineHeightLabel, applyLineHeight,
     canMergeCells, canSplitCell, indent, outdent, tableOp,
+    canIncreaseRowHeight, canDecreaseRowHeight, rowHeightIncTitle, rowHeightDecTitle,
+    increaseTableRowHeight, decreaseTableRowHeight,
     setColor, clearColor, setBgColor, clearBgColor, insertTable, insertTableWithSize,
     imageInput, triggerImageUpload, handleImageSelect,
     attachmentInput, triggerAttachmentUpload, handleAttachmentSelect

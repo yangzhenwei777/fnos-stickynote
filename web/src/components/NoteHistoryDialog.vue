@@ -391,6 +391,25 @@ async function restore() {
   font-weight: 600;
 }
 
+.history-preview-content :deep(tr[style*="height"] > th),
+.history-preview-content :deep(tr[style*="height"] > td) {
+  padding-top: 2px;
+  padding-bottom: 2px;
+  vertical-align: middle;
+  box-sizing: border-box;
+  line-height: 1.45;
+}
+
+.history-preview-content :deep(tr[style*="height"] > th > p:first-of-type),
+.history-preview-content :deep(tr[style*="height"] > td > p:first-of-type) {
+  margin-top: 0;
+}
+
+.history-preview-content :deep(tr[style*="height"] > th > p:last-of-type),
+.history-preview-content :deep(tr[style*="height"] > td > p:last-of-type) {
+  margin-bottom: 0;
+}
+
 .history-preview-content :deep(img) {
   max-width: 100%;
   height: auto;

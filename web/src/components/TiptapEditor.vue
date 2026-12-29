@@ -169,11 +169,11 @@ import { TaskList } from '@tiptap/extension-list'
 import CodeBlockLowlight from '@tiptap/extension-code-block-lowlight'
 // v21.220：代码块复制按钮（widget decoration，不动 schema/渲染，见 codeBlockCopy.js 头注）
 import { CodeBlockCopy } from './editor/codeBlockCopy'
-// v21.109 tiptap 3.x 迁移：table 及 row/header/cell 并入 @tiptap/extension-table（命名导入）
-import { TableRow } from '@tiptap/extension-table'
 // v2.2.2 R3：单元格列宽回读三通道（colwidth 属性 / col width 属性 / col style width）——
 // 替代 R2 的「载入前正则改写 HTML」（那实现残留 '>' 致「每点一次编辑多一行 >」）
-import { StickyTableCell, StickyTableHeader } from './editor/tableExt'
+// v2.8.3-3：StickyTableRow 扩展表格行高属性（rowHeight → <tr style="height: Npx">）
+import { StickyTableCell, StickyTableHeader, StickyTableRow } from './editor/tableExt'
+import { getTableCellContext } from './editor/tableOps'
 // v2.2.2 R4（方案 A）：列宽渲染投影为百分比（colgroup % + 固定布局 + 100% 宽），
 // 与预览/长图/md 同比例；存储仍保留 px（拖拽算法依赖 px）
 import { StickyTable, PctTableView } from './editor/tablePctView'
@@ -352,6 +352,15 @@ function computeToolbarSig() {
   parts.push(getActiveLineHeight(ed))
   parts.push(ed.can().mergeCells() ? 1 : 0)
   parts.push(ed.can().splitCell() ? 1 : 0)
+  if (ed.isActive('table')) {
+    const tctx = getTableCellContext(ed.state)
+    parts.push(
+      tctx?.rowHeightMode || '',
+      tctx?.rowHeight ?? '',
+      tctx?.canIncreaseRowHeight ? 1 : 0,
+      tctx?.canDecreaseRowHeight ? 1 : 0
+    )
+  }
   const sr = getSearchState(ed)
   parts.push(sr.matches.length, sr.activeIndex, sr.invalidRegex ? 1 : 0)
   parts.push(ed.can().undo() ? 1 : 0)
@@ -598,7 +607,7 @@ const editor = useEditor({
       lastColumnResizable: false
     }),
     TablePctResize,
-    TableRow,
+    StickyTableRow,
     StickyTableHeader,
     StickyTableCell
   ],

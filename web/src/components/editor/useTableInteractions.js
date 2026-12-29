@@ -1,14 +1,23 @@
 import { ref } from 'vue'
+import { ElMessageBox } from 'element-plus'
 import { CellSelection } from '@tiptap/pm/tables'
 import {
   getTableCellContext,
+  getTableRowHeightSummary,
   moveTableRow,
   moveTableColumn,
   setTableWidth,
+  setTableRowHeight,
+  stepTableRowHeight,
   focusTableDomCell,
   isDomCellInCellSelection,
   resolveHoveredCellGrid
 } from './tableOps'
+import {
+  TABLE_ROW_HEIGHT_MIN,
+  TABLE_ROW_HEIGHT_MAX,
+  TABLE_ROW_HEIGHT_STEP
+} from './tableExt'
 
 /**
  * useTableInteractions — v2.7.2 表格悬停交界线 + 号与表内右键编辑菜单状态管理（抽自 TiptapEditor.vue）。
@@ -75,7 +84,15 @@ export function useTableInteractions(editor, editorScrollRef) {
     if (tableCtx.value.visible) return
     const target = e.target
     if (!(target instanceof Element)) return
-    if (target.closest('.table-plus-btn') || target.closest('.sn-table-width-handle')) return
+    if (
+      target.closest('.table-plus-btn') ||
+      target.closest('.sn-table-width-handle') ||
+      target.closest('.sn-table-height-handle') ||
+      target.closest('.sn-row-resize-line')
+    ) {
+      if (e.buttons === 1) hideTablePlus()
+      return
+    }
     if (e.buttons === 1 && target.closest('.resize-cursor')) {
       hideTablePlus()
       return
@@ -173,6 +190,59 @@ export function useTableInteractions(editor, editorScrollRef) {
     return true
   }
 
+  function restoreSavedCellSelection(ed) {
+    const snap = tableCtx.value.cellSelection
+    if (!snap) return
+    try {
+      const restored = CellSelection.create(ed.state.doc, snap.anchorCellPos, snap.headCellPos)
+      const tr = ed.state.tr.setSelection(restored)
+      tr.setMeta('addToHistory', false)
+      ed.view.dispatch(tr)
+    } catch { /* ignore */ }
+  }
+
+  async function openCustomRowHeightPrompt(ed) {
+    restoreSavedCellSelection(ed)
+    const summary = getTableRowHeightSummary(ed, 'auto')
+    if (!summary) return
+    const initialVal = String(summary.value || summary.measured || 64)
+    const targetDesc = summary.isPartialSelection ? '所选行' : '表格行'
+    try {
+      const res = await ElMessageBox.prompt(
+        `请输入${targetDesc}高度（${TABLE_ROW_HEIGHT_MIN} ~ ${TABLE_ROW_HEIGHT_MAX} px）`,
+        '自定义表格高度',
+        {
+          confirmButtonText: '确定',
+          cancelButtonText: '取消',
+          inputValue: initialVal,
+          inputPlaceholder: `例如 ${initialVal}`,
+          inputValidator: (raw) => {
+            const s = String(raw ?? '').trim().replace(/px$/i, '')
+            if (!/^\d+$/.test(s)) {
+              return `请输入 ${TABLE_ROW_HEIGHT_MIN} ~ ${TABLE_ROW_HEIGHT_MAX} 之间的整数`
+            }
+            const n = Number(s)
+            if (n < TABLE_ROW_HEIGHT_MIN || n > TABLE_ROW_HEIGHT_MAX) {
+              return `行高需在 ${TABLE_ROW_HEIGHT_MIN} ~ ${TABLE_ROW_HEIGHT_MAX} px 之间`
+            }
+            return true
+          }
+        }
+      )
+      const cleaned = String(res?.value ?? '').trim().replace(/px$/i, '')
+      const px = Number(cleaned)
+      if (Number.isFinite(px)) {
+        setTableRowHeight(ed, px, {
+          tablePos: summary.tablePos,
+          rowIndices: summary.rowIndices,
+          focus: true
+        })
+      }
+    } catch {
+      // 用户取消输入
+    }
+  }
+
   function handleTableCtxCommand(cmd) {
     const ed = editor.value
     if (!ed) return
@@ -182,14 +252,8 @@ export function useTableInteractions(editor, editorScrollRef) {
       case 'colBefore': ed.chain().focus().addColumnBefore().run(); break
       case 'colAfter': ed.chain().focus().addColumnAfter().run(); break
       case 'mergeCells': {
-        const snap = tableCtx.value.cellSelection
-        if (!ed.can().mergeCells() && snap) {
-          try {
-            const restored = CellSelection.create(ed.state.doc, snap.anchorCellPos, snap.headCellPos)
-            const tr = ed.state.tr.setSelection(restored)
-            tr.setMeta('addToHistory', false)
-            ed.view.dispatch(tr)
-          } catch { /* ignore */ }
+        if (!ed.can().mergeCells()) {
+          restoreSavedCellSelection(ed)
         }
         ed.chain().mergeCells().focus().run()
         break
@@ -201,6 +265,21 @@ export function useTableInteractions(editor, editorScrollRef) {
       case 'moveColRight': moveTableColumn(ed, 1); break
       case 'deleteRow': ed.chain().focus().deleteRow().run(); break
       case 'deleteCol': ed.chain().focus().deleteColumn().run(); break
+      case 'height:default':
+        restoreSavedCellSelection(ed)
+        setTableRowHeight(ed, null)
+        break
+      case 'height:inc':
+        restoreSavedCellSelection(ed)
+        stepTableRowHeight(ed, TABLE_ROW_HEIGHT_STEP)
+        break
+      case 'height:dec':
+        restoreSavedCellSelection(ed)
+        stepTableRowHeight(ed, -TABLE_ROW_HEIGHT_STEP)
+        break
+      case 'height:custom':
+        openCustomRowHeightPrompt(ed)
+        break
       default:
         if (typeof cmd === 'string' && cmd.startsWith('width:')) {
           setTableWidth(ed, Number(cmd.slice(6)))

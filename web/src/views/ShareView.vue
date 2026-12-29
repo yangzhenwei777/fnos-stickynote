@@ -490,6 +490,25 @@ onUnmounted(() => {
   font-weight: 600;
 }
 
+.share-content :deep(tr[style*="height"] > th),
+.share-content :deep(tr[style*="height"] > td) {
+  padding-top: 2px;
+  padding-bottom: 2px;
+  vertical-align: middle;
+  box-sizing: border-box;
+  line-height: 1.45;
+}
+
+.share-content :deep(tr[style*="height"] > th > p:first-of-type),
+.share-content :deep(tr[style*="height"] > td > p:first-of-type) {
+  margin-top: 0;
+}
+
+.share-content :deep(tr[style*="height"] > th > p:last-of-type),
+.share-content :deep(tr[style*="height"] > td > p:last-of-type) {
+  margin-bottom: 0;
+}
+
 .share-content :deep(blockquote) {
   border-left: 2px solid var(--primary-color);
   margin: 1em 0;

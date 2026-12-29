@@ -302,8 +302,11 @@ function onMediaError() {
 
 .sn-pm-btn {
   min-width: 30px;
-  height: 28px;
-  padding: 0 8px;
+  min-height: 28px;
+  height: auto;
+  padding: 4px 8px;
+  line-height: 1.25;
+  white-space: nowrap;
   border: 1px solid var(--border-color, #e6ecf4);
   border-radius: 5px;
   background: var(--bg-primary, #ffffff);

@@ -344,6 +344,50 @@
         </div>
       </div>
 
+      <div
+        class="sn-table-height-row"
+        role="group"
+        aria-label="表格高度"
+      >
+        <div class="sn-table-height-header">
+          <span class="sn-table-width-label">表格高度</span>
+          <span class="sn-table-height-current">{{ rowHeightLabel }}</span>
+        </div>
+        <div class="sn-table-height-grid">
+          <button
+            type="button"
+            class="sn-table-height-btn"
+            :class="{ active: isHeightDefault }"
+            @click="choose('height:default')"
+          >
+            默认高度
+          </button>
+          <button
+            type="button"
+            class="sn-table-height-btn"
+            :disabled="context.canIncreaseRowHeight === false"
+            @click="choose('height:inc')"
+          >
+            增加高度
+          </button>
+          <button
+            type="button"
+            class="sn-table-height-btn"
+            :disabled="context.canDecreaseRowHeight === false"
+            @click="choose('height:dec')"
+          >
+            减少高度
+          </button>
+          <button
+            type="button"
+            class="sn-table-height-btn"
+            @click="choose('height:custom')"
+          >
+            自定义高度
+          </button>
+        </div>
+      </div>
+
       <div class="sn-ctx-divider" />
       <button
         type="button"
@@ -434,6 +478,19 @@ function isWidthActive (preset) {
   const cur = props.context?.tableWidth || 100
   return Math.abs(cur - preset) <= 2
 }
+
+const isHeightDefault = computed(() => {
+  const mode = props.context?.rowHeightMode
+  return !mode || mode === 'default'
+})
+
+const rowHeightLabel = computed(() => {
+  const c = props.context
+  if (!c) return '默认'
+  if (c.rowHeightMode === 'uniform' && c.rowHeight) return `${c.rowHeight}px`
+  if (c.rowHeightMode === 'mixed') return '混合'
+  return '默认'
+})
 
 const hasMoveActions = computed(() => {
   const c = props.context
@@ -532,7 +589,8 @@ onUnmounted(() => {
   gap: 4px;
 }
 
-.sn-table-ctx-menu .sn-table-width-pill {
+.sn-table-ctx-menu .sn-table-width-pill,
+.sn-table-ctx-menu .sn-table-height-btn {
   flex: 1;
   border: 1px solid var(--border-color, #e2e8f0);
   background: var(--bg-primary, #fff);
@@ -545,20 +603,55 @@ onUnmounted(() => {
   transition: background-color 0.15s, border-color 0.15s, color 0.15s;
 }
 
-.sn-table-ctx-menu .sn-table-width-pill:hover:not(:disabled) {
+.sn-table-ctx-menu .sn-table-width-pill:hover:not(:disabled),
+.sn-table-ctx-menu .sn-table-height-btn:hover:not(:disabled) {
   border-color: var(--primary-color, #2563eb);
   color: var(--primary-color, #2563eb);
 }
 
-.sn-table-ctx-menu .sn-table-width-pill.active {
+.sn-table-ctx-menu .sn-table-width-pill.active,
+.sn-table-ctx-menu .sn-table-height-btn.active {
   background: var(--primary-color, #2563eb);
   border-color: var(--primary-color, #2563eb);
   color: #fff;
   font-weight: 500;
 }
 
-.sn-table-ctx-menu .sn-table-width-pill:disabled {
+.sn-table-ctx-menu .sn-table-width-pill:disabled,
+.sn-table-ctx-menu .sn-table-height-btn:disabled {
   opacity: 0.4;
   cursor: not-allowed;
+}
+
+.sn-table-ctx-menu .sn-table-height-row {
+  padding: 4px 10px 6px;
+  display: flex;
+  flex-direction: column;
+  gap: 5px;
+}
+
+.sn-table-ctx-menu .sn-table-height-header {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+}
+
+.sn-table-ctx-menu .sn-table-height-current {
+  font-size: 11px;
+  color: var(--text-muted, #94a3b8);
+  font-variant-numeric: tabular-nums;
+  line-height: 1.2;
+}
+
+.sn-table-ctx-menu .sn-table-height-grid {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 4px;
+}
+
+.sn-table-ctx-menu .sn-table-height-btn {
+  white-space: nowrap;
+  padding: 4px 6px;
 }
 </style>

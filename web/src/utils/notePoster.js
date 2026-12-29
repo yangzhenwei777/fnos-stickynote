@@ -314,6 +314,9 @@ const POSTER_CSS = `
 .note-poster .poster-body table[data-has-colwidth] th{overflow-wrap:anywhere;}
 .note-poster .poster-body th,.note-poster .poster-body td{border:1px solid #e5e7eb;padding:8px 12px;text-align:left;}
 .note-poster .poster-body th{background:#f9fafb;font-weight:600;}
+.note-poster .poster-body tr[style*="height"]>th,.note-poster .poster-body tr[style*="height"]>td{padding-top:2px;padding-bottom:2px;vertical-align:middle;box-sizing:border-box;line-height:1.45;}
+.note-poster .poster-body tr[style*="height"]>th>p:first-of-type,.note-poster .poster-body tr[style*="height"]>td>p:first-of-type{margin-top:0;}
+.note-poster .poster-body tr[style*="height"]>th>p:last-of-type,.note-poster .poster-body tr[style*="height"]>td>p:last-of-type{margin-bottom:0;}
 .note-poster .poster-body img{max-width:100%;height:auto;border-radius:6px;margin:4px 0;}
 .note-poster .poster-body mark{background:#fef08a;color:#1f2328;padding:0 2px;border-radius:2px;}
 .note-poster .poster-body a{color:#2563eb;text-decoration:none;}

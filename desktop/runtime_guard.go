@@ -245,6 +245,9 @@ func resetStartupRenderMode(profileDir string) error {
 // MarkUIMounted 供前端在 Vue 根组件挂载完成后调用，确认本次 WebView2 渲染正常。
 func (l *LocalService) MarkUIMounted() map[string]any {
 	var st startupGuardState
+	if l != nil {
+		l.uiMounted.Store(true)
+	}
 	if l != nil && l.dir != "" {
 		startupHealthyOnce.Do(func() {
 			st = markStartupHealthy(l.dir, time.Now())

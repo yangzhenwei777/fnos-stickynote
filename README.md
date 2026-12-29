@@ -31,7 +31,7 @@
 - **部署极简**：飞牛应用中心一键装 fpk（amd64 / arm64），或用 Docker、单二进制直接启动，无需 Redis、消息队列或外置数据库。
 - **适合长期常驻**：Go + 纯 Go SQLite（`CGO_ENABLED=0`），内存与 CPU 占用低，专为 7×24 小时运行的 NAS 设计。
 
-> 当前已发布版本 **2.8.2**（现行基线 2.8.0，2026-12-24 确立；上一基线 2.7.6 转历史只读），最新版本见 [Releases](https://github.com/yangzhenwei777/fnos-stickynote/releases)；每次发布前均完成 fnOS 真机、桌面绿色版与多端回归验证。
+> 当前已发布版本 **2.8.3**（现行基线 2.8.0，2026-12-24 确立；上一基线 2.7.6 转历史只读），最新版本见 [Releases](https://github.com/yangzhenwei777/fnos-stickynote/releases)；每次发布前均完成 fnOS 真机、桌面绿色版与多端回归验证。
 
 ## 功能一览
 
@@ -124,14 +124,14 @@ docker run -d --name sticky-note \
   -v sticky-note-data:/app/data \
   -e TZ=Asia/Shanghai \
   --restart unless-stopped \
-  davyang/sticky-note:2.8.1
+  davyang/sticky-note:2.8.3
 ```
 
 仓库内也提供 `docker-compose.yaml`，可通过 `STICKY_NOTE_VERSION` 指定版本。
 
 注意事项：
 
-- 生产环境建议指定明确版本 tag（如 `2.8.1`，见 [Releases](https://github.com/yangzhenwei777/fnos-stickynote/releases)），快速体验可使用 `latest`；
+- 生产环境建议指定明确版本 tag（如 `2.8.3`，见 [Releases](https://github.com/yangzhenwei777/fnos-stickynote/releases)），快速体验可使用 `latest`；
 - 数据全部在 `/app/data`（SQLite、附件、`.jwt_secret`），备份该目录即可；
 - 容器内使用纯 TCP 直连模式，fnOS unix socket 网关模式仅适用于 fpk 部署；
 - 升级时执行 `docker compose pull && docker compose up -d`，数据卷兼容。
@@ -142,7 +142,7 @@ docker run -d --name sticky-note \
 
 ```bash
 make build          # 构建当前平台单二进制到 release/<version>/sticky-note
-./release/2.8.1/sticky-note
+./release/2.8.3/sticky-note
 # 访问 http://localhost:13389（首个注册用户自动成为管理员）
 ```
 
@@ -187,7 +187,7 @@ make build-fpk      # fnOS fpk 包
 | 暴力破解 | IP / 用户名 / 账号三层限流，内存 + SQLite 持久化；首管建立后默认关闭自助注册 |
 | 附件 | 魔数校验；UUID 重命名；图像分辨率防像素炸弹；生命周期状态机与删除宽限恢复 |
 | 备份 | `.snbak` 全程加密；逐文件哈希；恢复前完整性自检；凭据加密存储 |
-| 依赖 | 构建与 CI 钉版；govulncheck / npm audit 基线差分（2.8.1 live `npm audit` 0 漏洞，Go 双端各保留 2 条不可达公告基线）；SBOM 交付 |
+| 依赖 | 构建与 CI 钉版；govulncheck / npm audit 基线差分（2.8.3 live `npm audit` 0 漏洞，Go 双端各保留 2 条不可达公告基线）；SBOM 交付 |
 
 项目已完成 4 轮第三方独立安全审计闭环，并对历史审计项建立了漏洞基线台账。安全设计遵循 Fail-Closed：非法状态、损坏备份、不可信附件一律拒绝，而不是放行。
 
@@ -226,15 +226,15 @@ flowchart LR
 
 ## 质量保障
 
-2.8.1 交付实测（2026-12-28）：
+2.8.3 交付实测（2026-12-30）：
 
 | 门禁 | 结果 |
 |---|---|
 | Go 单测 | 服务端 `18 / 18` 有测包（22 包全编）+ 桌面 `7 / 7` 包全绿（CI 含全量 `-race` 与覆盖率门禁）；`gofmt / vet 0` |
-| 前端单元测试 | Vitest `674 / 674`（85 个文件）；`ESLint 0 · Stylelint 0` |
+| 前端单元测试 | Vitest `690 / 690`（87 个文件）；`ESLint 0 · Stylelint 0` |
 | 覆盖率矩阵 | 后端 `118 / 118 API` + 前端 `13 / 13 路由`（0 硬缺口，桌面 LocalTransport 51 路由） |
-| 真机验收 | fnOS 服务端经 `2.8.1-1` 至 `2.8.1-10` 多轮预测试实测通过；双架构 FPK（`amd64` + `arm64`）与 Windows ~8.5 MB 轻量桌面版全项校验通过 |
-| 桌面发布门禁 | 轻量绿色版 ~8.5 MB（`exe -version=2.8.1`）、系统 WebView2 + 崩溃哨兵 + 可选外挂 156 内核、品牌图标全绿 |
+| 真机验收 | fnOS 服务端与桌面端经 `2.8.3-1`~`2.8.3-6` 逐轮预测试真机实测通过；双架构 FPK（`amd64` + `arm64`）与 Windows ~8.6 MB 轻量桌面版全项校验通过 |
+| 桌面发布门禁 | 轻量绿色版 ~8.6 MB（`exe -version=2.8.3`）、系统 WebView2 + 崩溃哨兵 + 红线 29 零监听 + 空白屏 UIA 门禁全绿 |
 | 依赖与安全 | Go 74 个模块 / npm 直接依赖 47 项；live `npm audit` 0 漏洞，Go 双端 `govulncheck` 基线各保留 2 条不可达公告（`GO-2026-5932` / `GO-2026-7038`） |
 
 持续集成还会执行：双端 `go test -race`、21 包覆盖率门禁（服务端 15 包 + 桌面端 6 包）、巨型文件与覆盖率矩阵门禁（112 API + 13 路由 0 缺口）、ESLint & Stylelint 零告警、`govulncheck` / `npm audit` 基线差分、SBOM 门禁、Playwright E2E、`check_secrets` 凭据扫描、VERSION 与 fpk manifest 一致性校验、fpk 结构与版本字面量校验。

@@ -3213,6 +3213,67 @@ def main():
             t("§59.2 大纲栏点击「导图」打开思维导图弹窗并呈现 4 种结构类型",
               mm_types == ["逻辑结构图", "思维导图", "组织架构图", "目录组织图"], mm_types)
 
+            # 切换结构类型（思维导图）并验证左侧节点左右双边均可拖拽调宽且不与折叠圆点重叠（v2.8.3-1）
+            page.locator('.sn-mm-layout-btn:has-text("思维导图")').click()
+            wait(200)
+            left_resize_res = page.evaluate("""() => {
+              const nodes = Array.from(document.querySelectorAll('.sn-mm-node'));
+              const folds = Array.from(document.querySelectorAll('.sn-mm-fold-btn')).map(el => el.getBoundingClientRect());
+              const leftNode = nodes.find(n => n.querySelector('.sn-mm-resize-handle.is-left-edge'));
+              if (!leftNode) return { ok: false, reason: 'no left node' };
+              const r0 = leftNode.querySelector('.sn-mm-node-rect');
+              const lh = leftNode.querySelector('.sn-mm-resize-handle.is-left-edge');
+              const rh = leftNode.querySelector('.sn-mm-resize-handle.is-right-edge');
+              if (!lh || !rh) return { ok: false, reason: 'missing dual handles' };
+              const lhr = lh.getBoundingClientRect();
+              const rhr = rh.getBoundingClientRect();
+              const overlaps = (a) => folds.some(b => !(a.right <= b.left || a.left >= b.right || a.bottom <= b.top || a.top >= b.bottom));
+              return {
+                ok: true,
+                w0: Number(r0.getAttribute('width') || 0),
+                lhCenter: { x: lhr.left + lhr.width / 2, y: lhr.top + lhr.height / 2 },
+                rhCenter: { x: rhr.left + rhr.width / 2, y: rhr.top + rhr.height / 2 },
+                overlapLeft: overlaps(lhr),
+                overlapRight: overlaps(rhr)
+              };
+            }""")
+            w_after_right_drag = 0
+            w_after_left_drag = 0
+            if left_resize_res.get("ok"):
+                # 拖右边缘向右拉宽
+                rhc = left_resize_res["rhCenter"]
+                page.mouse.move(rhc["x"], rhc["y"])
+                page.mouse.down()
+                page.mouse.move(rhc["x"] + 70, rhc["y"], steps=5)
+                page.mouse.up()
+                wait(150)
+                w_after_right_drag = page.evaluate("""() => {
+                  const n = Array.from(document.querySelectorAll('.sn-mm-node')).find(el => el.querySelector('.sn-mm-resize-handle.is-left-edge'));
+                  return n ? Number(n.querySelector('.sn-mm-node-rect').getAttribute('width') || 0) : 0;
+                }""")
+                # 再拖左边缘向左拉宽
+                lhc = page.evaluate("""() => {
+                  const n = Array.from(document.querySelectorAll('.sn-mm-node')).find(el => el.querySelector('.sn-mm-resize-handle.is-left-edge'));
+                  const r = n.querySelector('.sn-mm-resize-handle.is-left-edge').getBoundingClientRect();
+                  return { x: r.left + r.width / 2, y: r.top + r.height / 2 };
+                }""")
+                page.mouse.move(lhc["x"], lhc["y"])
+                page.mouse.down()
+                page.mouse.move(lhc["x"] - 60, lhc["y"], steps=5)
+                page.mouse.up()
+                wait(150)
+                w_after_left_drag = page.evaluate("""() => {
+                  const n = Array.from(document.querySelectorAll('.sn-mm-node')).find(el => el.querySelector('.sn-mm-resize-handle.is-left-edge'));
+                  return n ? Number(n.querySelector('.sn-mm-node-rect').getAttribute('width') || 0) : 0;
+                }""")
+            t("§59.3a 思维导图视图左侧节点支持左右双边调宽且不与折叠圆点重叠",
+              left_resize_res.get("ok")
+              and not left_resize_res.get("overlapLeft")
+              and not left_resize_res.get("overlapRight")
+              and w_after_right_drag > left_resize_res.get("w0", 0) + 20
+              and w_after_left_drag > w_after_right_drag + 20,
+              (left_resize_res, w_after_right_drag, w_after_left_drag))
+
             # 切换结构类型（组织架构图）并验证激活态
             page.locator('.sn-mm-layout-btn:has-text("组织架构图")').click()
             wait(150)
@@ -3238,6 +3299,33 @@ def main():
             has_body_closed = "第一章核心正文说明内容" not in (node_ch1.text_content() or "")
             t("§59.4 思维导图节点支持点击展开正文文字与再次点击折叠收起",
               has_body_open and has_body_closed, (has_body_open, has_body_closed))
+
+            # v2.8.3-2：工具栏「全部折叠 / 全部展开」两段式联动门禁（分支 + 正文 + 根节点）
+            init_nodes_cnt = page.locator('.sn-mm-node').count()
+            page.locator('.sn-mm-tool-btn:has-text("全部折叠")').click()
+            wait(150)
+            after_fold1_cnt = page.locator('.sn-mm-node').count()
+            page.locator('.sn-mm-tool-btn:has-text("全部折叠")').click()
+            wait(150)
+            after_fold2_cnt = page.locator('.sn-mm-node').count()
+            page.locator('.sn-mm-tool-btn:has-text("全部展开")').click()
+            wait(150)
+            after_exp1_cnt = page.locator('.sn-mm-node').count()
+            page.locator('.sn-mm-tool-btn:has-text("全部展开")').click()
+            wait(150)
+            exp2_has_body = "第一章核心正文说明内容" in (page.locator('.sn-mindmap-svg').text_content() or "")
+            # 收起正文还原至分支全展开态，供后续 §59.5 验证单节点折叠圆点
+            page.locator('.sn-mm-tool-btn:has-text("全部折叠")').click()
+            wait(120)
+            page.locator('.sn-mm-tool-btn:has-text("全部展开")').click()
+            wait(150)
+            t("§59.4b 工具栏「全部折叠 / 全部展开」两段式联动生效（分支→根节点 / 分支→全部正文）",
+              init_nodes_cnt >= 4
+              and after_fold1_cnt < init_nodes_cnt
+              and after_fold2_cnt == 1
+              and after_exp1_cnt == init_nodes_cnt
+              and exp2_has_body,
+              (init_nodes_cnt, after_fold1_cnt, after_fold2_cnt, after_exp1_cnt, exp2_has_body))
 
             # 点击分支折叠圆点出现 +1 徽标，右键节点弹出轻量菜单并点击「跳转到文档位置」
             page.locator('.sn-mm-fold-btn').nth(1).click()
@@ -3413,6 +3501,65 @@ def main():
                   and mob_ui["tbPos"] == "static"
                   and mob_ui["fgDisp"] == "none"
                   and more_labels == ["导入笔记", "批量管理", "导出全部"], (mob_ui, more_labels))
+
+                # v2.8.3-1：移动端 375px 思维导图顶部按钮自适应 2 行且文字严格在按钮底纹边框内（防溢出门禁）
+                mob59_p.set_viewport_size({"width": 375, "height": 812})
+                mob59_p.goto(f"{http_base}/?note_id={n59_id}", wait_until="networkidle")
+                mob59_p.wait_for_selector('.more-btn', timeout=10000)
+                mob59_p.locator('.more-btn').click()
+                mob59_p.locator('.sn-ctx-item:has-text("思维导图")').click()
+                mob59_p.wait_for_selector('.sn-mindmap-modal', timeout=10000)
+                wait(300)
+                mob_mm_btn_audit = mob59_p.evaluate("""() => {
+                  const btns = Array.from(document.querySelectorAll('.sn-mm-tool-btn, .sn-mm-layout-btn'));
+                  const bad = [];
+                  const stats = [];
+                  for (const el of btns) {
+                    const rect = el.getBoundingClientRect();
+                    if (rect.width < 4 || rect.height < 4) continue;
+                    const text = (el.textContent || '').trim();
+                    const vScroll = el.scrollHeight - el.clientHeight;
+                    let overTop = 0, overBottom = 0, overLeft = 0, overRight = 0, lines = 0;
+                    const w = document.createTreeWalker(el, NodeFilter.SHOW_TEXT);
+                    let tn;
+                    while ((tn = w.nextNode())) {
+                      if (!tn.nodeValue || !tn.nodeValue.trim()) continue;
+                      const rng = document.createRange();
+                      rng.selectNodeContents(tn);
+                      const rs = Array.from(rng.getClientRects()).filter(r => r.width > 0.5 && r.height > 0.5);
+                      lines += rs.length;
+                      for (const r of rs) {
+                        overTop = Math.max(overTop, rect.top - r.top);
+                        overBottom = Math.max(overBottom, r.bottom - rect.bottom);
+                        overLeft = Math.max(overLeft, rect.left - r.left);
+                        overRight = Math.max(overRight, r.right - rect.right);
+                      }
+                    }
+                    const item = { text, h: Math.round(rect.height), vScroll, overTop: Math.round(overTop*10)/10, overBottom: Math.round(overBottom*10)/10, lines };
+                    stats.push(item);
+                    if (vScroll > 2 || overTop > 1.5 || overBottom > 1.5 || overLeft > 1.5 || overRight > 1.5) {
+                      bad.push(item);
+                    }
+                  }
+                  const toolBtns = stats.filter(s => ['全部展开', '全部折叠', '适配画布', '重置宽度'].includes(s.text));
+                  const twoLineOk = toolBtns.length >= 3 && toolBtns.every(s => s.lines === 2);
+                  return { count: stats.length, bad, twoLineOk, hasReset: stats.some(s => s.text === '重置宽度'), pageOverflowX: document.documentElement.scrollWidth - window.innerWidth, stats };
+                }""")
+                if mob_mm_btn_audit["hasReset"]:
+                    mob59_p.locator('.sn-mm-tool-btn:has-text("重置宽度")').click()
+                    wait(250)
+                mob_mm_single_row = mob59_p.evaluate("""() => {
+                  const closeEl = document.querySelector('.sn-mm-close-btn');
+                  const firstToolEl = document.querySelector('.sn-mm-tool-btn');
+                  return !!(closeEl && firstToolEl && Math.abs(closeEl.getBoundingClientRect().top - firstToolEl.getBoundingClientRect().top) <= 12);
+                }""")
+                t(f"§59.11 移动端 375px 思维导图按钮 2×2 自动折行、默认态单行齐平且文字严格在底纹内（0 溢出，count={mob_mm_btn_audit['count']}）",
+                  mob_mm_btn_audit["count"] >= 7
+                  and len(mob_mm_btn_audit["bad"]) == 0
+                  and mob_mm_btn_audit["twoLineOk"]
+                  and mob_mm_single_row
+                  and mob_mm_btn_audit["pageOverflowX"] <= 1,
+                  (mob_mm_btn_audit, mob_mm_single_row))
             finally:
                 mob59_ctx.close()
         except Exception as ex:

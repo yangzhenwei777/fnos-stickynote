@@ -408,6 +408,54 @@ export async function checkForUpdates () {
   return callBridge('CheckForUpdates')
 }
 
+// ---- 桌面窗口与系统托盘偏好（v2.8.3-6，仅本机生效）----
+
+export const DESKTOP_CLOSE_BEHAVIOR_MINIMIZE = 'minimize_to_tray'
+export const DESKTOP_CLOSE_BEHAVIOR_EXIT = 'exit'
+
+export function normalizeDesktopPrefs (raw) {
+  const behavior = raw && raw.close_behavior === DESKTOP_CLOSE_BEHAVIOR_EXIT
+    ? DESKTOP_CLOSE_BEHAVIOR_EXIT
+    : DESKTOP_CLOSE_BEHAVIOR_MINIMIZE
+  return {
+    close_behavior: behavior,
+    close_prompt_seen: Boolean(raw && raw.close_prompt_seen)
+  }
+}
+
+export async function getDesktopPrefs () {
+  const res = await callBridge('GetDesktopPrefs')
+  return normalizeDesktopPrefs(res)
+}
+
+export async function setDesktopPrefs (closeBehavior, closePromptSeen) {
+  const res = await callBridge('SetDesktopPrefs', String(closeBehavior || DESKTOP_CLOSE_BEHAVIOR_MINIMIZE), !!closePromptSeen)
+  return normalizeDesktopPrefs(res)
+}
+
+export async function confirmCloseAction (action, remember) {
+  return callBridge('ConfirmCloseAction', String(action || DESKTOP_CLOSE_BEHAVIOR_MINIMIZE), !!remember)
+}
+
+// onDesktopCloseRequested 监听 Go 侧 BeforeClose 发出的首次关闭询问事件，返回取消订阅函数。
+export function onDesktopCloseRequested (handler) {
+  if (typeof window === 'undefined' || !window.runtime || typeof window.runtime.EventsOn !== 'function') {
+    return () => {}
+  }
+  const off = window.runtime.EventsOn('desktop:close-requested', (payload) => {
+    if (typeof handler === 'function') {
+      handler(normalizeDesktopPrefs(payload))
+    }
+  })
+  return () => {
+    if (typeof off === 'function') {
+      off()
+    } else if (window.runtime && typeof window.runtime.EventsOff === 'function') {
+      window.runtime.EventsOff('desktop:close-requested')
+    }
+  }
+}
+
 // O7：通过系统默认浏览器打开官方 Releases 页面（Go 侧白名单校验）。
 export async function openReleasePage (url) {
   const s = bridge()

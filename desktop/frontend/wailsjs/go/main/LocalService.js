@@ -38,6 +38,10 @@ export function ClearAllTrustedCerts() {
   return window['go']['main']['LocalService']['ClearAllTrustedCerts']();
 }
 
+export function ConfirmCloseAction(arg1, arg2) {
+  return window['go']['main']['LocalService']['ConfirmCloseAction'](arg1, arg2);
+}
+
 export function ConflictList(arg1, arg2, arg3) {
   return window['go']['main']['LocalService']['ConflictList'](arg1, arg2, arg3);
 }
@@ -124,6 +128,10 @@ export function ExportNotesZip(arg1, arg2) {
 
 export function ForceFullResync() {
   return window['go']['main']['LocalService']['ForceFullResync']();
+}
+
+export function GetDesktopPrefs() {
+  return window['go']['main']['LocalService']['GetDesktopPrefs']();
 }
 
 export function GetNote(arg1) {
@@ -294,6 +302,10 @@ export function ReportJSError(arg1) {
   return window['go']['main']['LocalService']['ReportJSError'](arg1);
 }
 
+export function RequestQuit() {
+  return window['go']['main']['LocalService']['RequestQuit']();
+}
+
 export function ResetRenderSafeMode() {
   return window['go']['main']['LocalService']['ResetRenderSafeMode']();
 }
@@ -330,6 +342,10 @@ export function RuntimeStatus() {
   return window['go']['main']['LocalService']['RuntimeStatus']();
 }
 
+export function SetDesktopPrefs(arg1, arg2) {
+  return window['go']['main']['LocalService']['SetDesktopPrefs'](arg1, arg2);
+}
+
 export function SetUnlockPIN(arg1) {
   return window['go']['main']['LocalService']['SetUnlockPIN'](arg1);
 }
@@ -340,6 +356,10 @@ export function SetUserPreference(arg1, arg2) {
 
 export function SetupStatus() {
   return window['go']['main']['LocalService']['SetupStatus']();
+}
+
+export function ShowMainWindow() {
+  return window['go']['main']['LocalService']['ShowMainWindow']();
 }
 
 export function SyncDiag() {

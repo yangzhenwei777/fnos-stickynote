@@ -19,6 +19,8 @@ export const IC = {
   taskList: svg('<path d="m3 17 2 2 4-4"/><path d="m3 7 2 2 4-4"/><line x1="13" x2="21" y1="6" y2="6"/><line x1="13" x2="21" y1="12" y2="12"/><line x1="13" x2="21" y1="18" y2="18"/>'),
   table: svg('<rect width="18" height="18" x="3" y="3" rx="2"/><path d="M3 9h18"/><path d="M3 15h18"/><path d="M9 3v18"/><path d="M15 3v18"/>'),
   tableOps: svg('<rect width="18" height="18" x="3" y="3" rx="2"/><path d="M3 9h18"/><path d="M12 3v18"/>'),
+  rowHeightInc: svg('<line x1="4" y1="3" x2="20" y2="3"/><line x1="4" y1="21" x2="20" y2="21"/><line x1="12" y1="6.5" x2="12" y2="17.5"/><polyline points="8.5 10 12 6.5 15.5 10"/><polyline points="8.5 14 12 17.5 15.5 14"/>'),
+  rowHeightDec: svg('<line x1="4" y1="12" x2="20" y2="12"/><line x1="12" y1="3" x2="12" y2="9"/><polyline points="8.5 6 12 9.5 15.5 6"/><line x1="12" y1="15" x2="12" y2="21"/><polyline points="8.5 18 12 14.5 15.5 18"/>'),
   image: svg('<rect x="3" y="3" width="18" height="18" rx="2" ry="2"/><circle cx="9" cy="9" r="2"/><path d="m21 15-3.086-3.086a2 2 0 0 0-2.828 0L6 21"/>'),
   attachment: svg('<path d="m21.44 11.05-9.19 9.19a6 6 0 0 1-8.49-8.49l8.57-8.57A4 4 0 1 1 18 8.84l-8.59 8.57a2 2 0 0 1-2.83-2.83l8.49-8.48"/>'),
   quote: svg('<path d="M10 11H6a2 2 0 0 1-2-2V7a2 2 0 0 1 2-2h2a2 2 0 0 1 2 2v8c0 4-2 6-4 7"/><path d="M22 11h-4a2 2 0 0 1-2-2V7a2 2 0 0 1 2-2h2a2 2 0 0 1 2 2v8c0 4-2 6-4 7"/>'),

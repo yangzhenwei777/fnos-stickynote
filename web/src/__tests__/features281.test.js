@@ -267,6 +267,151 @@ describe('v2.8.1 大纲思维导图（树构建、4 种布局与折叠/展开文
     expect(afterReset['note-99']).toBeUndefined()
     w.unmount()
   })
+
+  it('NoteMindmapDialog：思维导图视图左侧节点提供左右双边调宽把手且折叠圆点留出净空（v2.8.3-1）', async () => {
+    const { root } = buildMindmapTree('左右均衡', sampleHtml)
+    const mind = computeMindmapLayout(root, { layoutType: 'mindmap' })
+    const leftBranch = mind.nodes.find((n) => n.side === 'left' && n.hasChildren)
+    const rightBranch = mind.nodes.find((n) => n.side === 'right' && n.hasChildren)
+    expect(leftBranch).toBeTruthy()
+    expect(rightBranch).toBeTruthy()
+    // 折叠圆点半径 9px，圆心距节点边缘 13px → 留出 4px 净空不与边缘把手交叠
+    expect(leftBranch.x - leftBranch.foldBtn.x).toBeGreaterThanOrEqual(13)
+    expect(rightBranch.foldBtn.x - (rightBranch.x + rightBranch.width)).toBeGreaterThanOrEqual(13)
+
+    const w = mount(NoteMindmapDialog, {
+      props: {
+        modelValue: true,
+        noteId: 'note-mm-left',
+        noteTitle: '左右均衡',
+        noteHtml: sampleHtml
+      },
+      global: { stubs: { Teleport: true } }
+    })
+    await flushPromises()
+
+    // 切换到「思维导图」左右均衡视图
+    const mmBtn = w.findAll('.sn-mm-layout-btn').find((b) => b.text().trim() === '思维导图')
+    await mmBtn.trigger('click')
+    await flushPromises()
+
+    const ch2Node = w.findAll('.sn-mm-node').find((n) => n.text().includes('第二章 执行'))
+    expect(ch2Node).toBeTruthy()
+    const leftEdge = ch2Node.find('.sn-mm-resize-handle.is-left-edge')
+    const rightEdge = ch2Node.find('.sn-mm-resize-handle.is-right-edge')
+    expect(leftEdge.exists()).toBe(true)
+    expect(rightEdge.exists()).toBe(true)
+
+    // 1) 拖动左边缘向左拉宽（dx < 0, direction = -1）
+    await leftEdge.trigger('mousedown', { button: 0, clientX: 300 })
+    window.dispatchEvent(new MouseEvent('mousemove', { clientX: 180 }))
+    window.dispatchEvent(new MouseEvent('mouseup'))
+    await flushPromises()
+    const savedAfterLeft = JSON.parse(localStorage.getItem('sn_mindmap_node_widths') || '{}')
+    const wAfterLeft = savedAfterLeft['note-mm-left']?.[leftBranch.id]
+    expect(wAfterLeft).toBeGreaterThan(leftBranch.width + 60)
+
+    // 2) 拖动右边缘向右拉宽（dx > 0, direction = +1）
+    await rightEdge.trigger('mousedown', { button: 0, clientX: 200 })
+    window.dispatchEvent(new MouseEvent('mousemove', { clientX: 300 }))
+    window.dispatchEvent(new MouseEvent('mouseup'))
+    await flushPromises()
+    const savedAfterRight = JSON.parse(localStorage.getItem('sn_mindmap_node_widths') || '{}')
+    const wAfterRight = savedAfterRight['note-mm-left']?.[leftBranch.id]
+    expect(wAfterRight).toBeGreaterThan(wAfterLeft + 40)
+
+    w.unmount()
+  })
+
+  it('NoteMindmapDialog：全部展开/全部折叠按钮在多级标题与单层标题下两段式联动生效（v2.8.3-2 方案 A）', async () => {
+    // 1) 多级标题笔记：两段折叠（二级及以下分支 → 根节点，再点不反向展开）+ 两段展开（分支 → 全部正文）
+    const w = mount(NoteMindmapDialog, {
+      props: {
+        modelValue: true,
+        noteTitle: '多级大纲测试',
+        noteHtml: sampleHtml
+      },
+      global: { stubs: { Teleport: true } }
+    })
+    await flushPromises()
+
+    const findToolBtn = (wrapper, label) => wrapper.findAll('.sn-mm-tool-btn').find((b) => b.text().trim() === label)
+    expect(w.findAll('.sn-mm-node').length).toBe(6)
+
+    // 默认全分支展开态直接点「全部展开」→ 展开全部节点正文（不空转）
+    await findToolBtn(w, '全部展开').trigger('click')
+    await flushPromises()
+    expect(w.text()).toContain('第一章的正文详情')
+    expect(w.text()).toContain('导语说明文字')
+
+    // 第 1 次点「全部折叠」→ 收起正文并折叠二级及以下分支（仅保留根节点 + 2 个一级章节）
+    await findToolBtn(w, '全部折叠').trigger('click')
+    await flushPromises()
+    expect(w.findAll('.sn-mm-node').length).toBe(3)
+    expect(w.text()).not.toContain('第一章的正文详情')
+    expect(w.text()).not.toContain('导语说明文字')
+
+    // 第 2 次点「全部折叠」→ 进一步折叠至仅剩根节点 (+5)
+    await findToolBtn(w, '全部折叠').trigger('click')
+    await flushPromises()
+    expect(w.findAll('.sn-mm-node').length).toBe(1)
+    expect(w.text()).toContain('+5')
+
+    // 第 3 次点「全部折叠」→ 保持根节点折叠，不反向展开
+    await findToolBtn(w, '全部折叠').trigger('click')
+    await flushPromises()
+    expect(w.findAll('.sn-mm-node').length).toBe(1)
+
+    // 第 1 次点「全部展开」→ 恢复全部 6 个大纲节点（正文保持收起，结构清晰）
+    await findToolBtn(w, '全部展开').trigger('click')
+    await flushPromises()
+    expect(w.findAll('.sn-mm-node').length).toBe(6)
+    expect(w.text()).not.toContain('第一章的正文详情')
+
+    // 第 2 次点「全部展开」→ 展开全部节点正文
+    await findToolBtn(w, '全部展开').trigger('click')
+    await flushPromises()
+    expect(w.text()).toContain('第一章的正文详情')
+    expect(w.text()).toContain('月底完成测试包验收')
+    w.unmount()
+
+    // 2) 单层标题笔记（全篇仅 H2 无子标题）：同样可展开正文、收起正文、折叠至根节点并恢复
+    const flatHtml = '<h2>节一</h2><p>第一段详情</p><h2>节二</h2><p>第二段详情</p><h2>节三</h2>'
+    const wf = mount(NoteMindmapDialog, {
+      props: {
+        modelValue: true,
+        noteTitle: '单层标题测试',
+        noteHtml: flatHtml
+      },
+      global: { stubs: { Teleport: true } }
+    })
+    await flushPromises()
+    expect(wf.findAll('.sn-mm-node').length).toBe(4)
+
+    // 点「全部展开」→ 展开全部正文
+    await findToolBtn(wf, '全部展开').trigger('click')
+    await flushPromises()
+    expect(wf.text()).toContain('第一段详情')
+    expect(wf.text()).toContain('第二段详情')
+
+    // 第 1 次点「全部折叠」→ 先收起全部正文，保留 4 节点
+    await findToolBtn(wf, '全部折叠').trigger('click')
+    await flushPromises()
+    expect(wf.findAll('.sn-mm-node').length).toBe(4)
+    expect(wf.text()).not.toContain('第一段详情')
+
+    // 第 2 次点「全部折叠」→ 折叠至仅剩根节点 (+3)
+    await findToolBtn(wf, '全部折叠').trigger('click')
+    await flushPromises()
+    expect(wf.findAll('.sn-mm-node').length).toBe(1)
+    expect(wf.text()).toContain('+3')
+
+    // 点「全部展开」→ 恢复全部 4 个节点
+    await findToolBtn(wf, '全部展开').trigger('click')
+    await flushPromises()
+    expect(wf.findAll('.sn-mm-node').length).toBe(4)
+    wf.unmount()
+  })
 })
 
 describe('v2.8.1 表格整体宽度调节与新建默认宽', () => {

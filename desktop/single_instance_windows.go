@@ -26,6 +26,7 @@ import (
 	"errors"
 	"fmt"
 	"os"
+	"sync"
 	"syscall"
 
 	"golang.org/x/sys/windows"
@@ -82,4 +83,72 @@ func sanitizeMutexName(s string) string {
 
 func logMutexWarn(err error) {
 	fmt.Fprintf(os.Stderr, "[single-instance] 互斥体创建失败，本轮不阻断启动: %v\n", err)
+}
+
+func wakeEventName(marker string) string {
+	return "Local\\StickyNote-wake-" + sanitizeMutexName(marker)
+}
+
+// signalExistingInstance 通知同一档案目录下已在运行的实例恢复并置顶主窗口
+// （配合系统托盘驻留：窗口藏在右下角时再次双击快捷方式可立刻唤出，不再「无反应」）。
+func signalExistingInstance(marker string) {
+	allowAnyForegroundWindow()
+	namePtr, err := windows.UTF16PtrFromString(wakeEventName(marker))
+	if err != nil {
+		return
+	}
+	h, err := windows.OpenEvent(windows.EVENT_MODIFY_STATE, false, namePtr)
+	if err != nil {
+		return
+	}
+	defer windows.CloseHandle(h)
+	_ = windows.SetEvent(h)
+}
+
+// startSingleInstanceWakeListener 监听来自后续重复启动实例的唤醒信号并回调 onWake。
+// 返回幂等的 stop 函数，在 OnShutdown 时调用以清理内核事件句柄与监听协程。
+func startSingleInstanceWakeListener(marker string, onWake func()) func() {
+	namePtr, err := windows.UTF16PtrFromString(wakeEventName(marker))
+	if err != nil {
+		return func() {}
+	}
+	wakeEv, err := windows.CreateEvent(nil, 0, 0, namePtr)
+	if err != nil {
+		return func() {}
+	}
+	stopEv, err := windows.CreateEvent(nil, 1, 0, nil)
+	if err != nil {
+		_ = windows.CloseHandle(wakeEv)
+		return func() {}
+	}
+	done := make(chan struct{})
+	go func() {
+		defer close(done)
+		defer windows.CloseHandle(wakeEv)
+		defer windows.CloseHandle(stopEv)
+		handles := []windows.Handle{wakeEv, stopEv}
+		for {
+			waitRes, werr := windows.WaitForMultipleObjects(handles, false, windows.INFINITE)
+			if werr != nil {
+				return
+			}
+			switch waitRes {
+			case windows.WAIT_OBJECT_0:
+				if onWake != nil {
+					onWake()
+				}
+			case windows.WAIT_OBJECT_0 + 1:
+				return
+			default:
+				return
+			}
+		}
+	}()
+	var once sync.Once
+	return func() {
+		once.Do(func() {
+			_ = windows.SetEvent(stopEv)
+			<-done
+		})
+	}
 }

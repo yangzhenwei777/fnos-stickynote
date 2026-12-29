@@ -577,6 +577,34 @@
           </el-dropdown-menu>
         </template>
       </el-dropdown>
+      <button
+        type="button"
+        class="tb-btn tb-row-height-inc"
+        :title="rowHeightIncTitle"
+        aria-label="增加行高"
+        :disabled="!canIncreaseRowHeight"
+        @mousedown.prevent
+        @click="increaseTableRowHeight"
+      >
+        <span
+          class="tb-ic"
+          v-html="IC.rowHeightInc"
+        />
+      </button>
+      <button
+        type="button"
+        class="tb-btn tb-row-height-dec"
+        :title="rowHeightDecTitle"
+        aria-label="减少行高"
+        :disabled="!canDecreaseRowHeight"
+        @mousedown.prevent
+        @click="decreaseTableRowHeight"
+      >
+        <span
+          class="tb-ic"
+          v-html="IC.rowHeightDec"
+        />
+      </button>
     </template>
 
     <!-- v2.8.1-6 大纲按钮 + v2.7.4 查找和替换按钮 + v2.7.5-2 快捷键说明按钮（置于编辑栏最后） -->
@@ -693,6 +721,8 @@ const {
   inCodeBlock, fontLabel, sizeLabel, applyFont, applySize,
   alignIcon, applyAlign, currentLineHeight, lineHeightLabel, applyLineHeight,
   canMergeCells, canSplitCell, indent, outdent, tableOp,
+  canIncreaseRowHeight, canDecreaseRowHeight, rowHeightIncTitle, rowHeightDecTitle,
+  increaseTableRowHeight, decreaseTableRowHeight,
   setColor, clearColor, setBgColor, clearBgColor, insertTableWithSize,
   imageInput, triggerImageUpload, handleImageSelect,
   attachmentInput, triggerAttachmentUpload, handleAttachmentSelect

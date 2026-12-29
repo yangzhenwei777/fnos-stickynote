@@ -365,6 +365,7 @@ export const TablePctResize = Extension.create({
             const needsNormalize = stored.some((w) => !(w > 0)) || Math.abs(storedSum - info.tableWidth) > 1
 
             let handle = info.handle
+            let effectiveWidths = stored
             if (needsNormalize) {
               const widths = fitWidthsToTotal(info.displayWidths, info.tableWidth)
               if (!widths) return cancelDrag()
@@ -376,6 +377,7 @@ export const TablePctResize = Extension.create({
               tr.setMeta(tablePctResizeKey, { normalize: true })
               editorView.dispatch(tr)
               handle = tr.mapping.map(info.handle, -1)
+              effectiveWidths = widths
             }
 
             // 归一化事务可能把手映射失效（见上方时序说明）→ 显式恢复
@@ -389,15 +391,86 @@ export const TablePctResize = Extension.create({
               setDragging: { startX, startWidth }
             }))
 
+            // v2.8.3-4：官方 handleMouseDown 在本冒泡前已调 displayColumnWidth() 把 table.style.width
+            // 改写为 px 或置空（致 50% 表宽瞬间回弹 100% 闪宽）；无论是否触发归一化，在按下当拍立刻
+            // 同步覆写回总宽守恒的百分比形态，彻底消除按下瞬间变宽再缩回的闪烁。
+            try {
+              const $cur = editorView.state.doc.resolve(handle)
+              const curTableDom = findTableDom(editorView, $cur)
+              const curTableNode = $cur.node(-1)
+              if (curTableDom && curTableNode) {
+                applyLiveColumnPreview(
+                  curTableDom,
+                  effectiveWidths,
+                  info.tableWidth,
+                  normalizeTableWidth(curTableNode.attrs?.tableWidth)
+                )
+              }
+            } catch { /* ignore */ }
+
             // 拖动中的实时预览：官方 mousemove 先把 DOM 写成 px（表宽 = px 总和），
             // 本监听器注册更晚、在同一事件内覆写为「总宽守恒的百分比」，
-            // 表格全程保持容器宽，右侧列实时收窄，松开不再回跳。
+            // 表格全程保持容器宽，右侧列实时收窄，松开不再回跳；
+            // v2.8.3-5：同步挂载全高蓝色参考线与实时列宽胶囊（挂在 .tableWrapper 内避免被裁切）。
             const win = editorView.dom.ownerDocument.defaultView
             if (win) {
               if (stopLiveDrag) stopLiveDrag()
+              let guideEl = null
+              let guideBadge = null
+
+              const ensureGuide = (tableDom) => {
+                const wrapper = tableDom?.closest?.('.tableWrapper')
+                if (!wrapper || typeof document === 'undefined') return null
+                if (!guideEl || guideEl.parentNode !== wrapper) {
+                  guideEl?.remove()
+                  guideEl = document.createElement('div')
+                  guideEl.className = 'sn-col-resize-guide'
+                  guideEl.setAttribute('contenteditable', 'false')
+                  guideBadge = document.createElement('span')
+                  guideBadge.className = 'sn-col-resize-badge'
+                  guideEl.appendChild(guideBadge)
+                  wrapper.appendChild(guideEl)
+                }
+                return wrapper
+              }
+
+              const updateColGuide = (tableDom, widths, totalPx) => {
+                const wrapper = ensureGuide(tableDom)
+                if (!wrapper || !guideEl || !guideBadge || !Array.isArray(widths) || !(totalPx > 0)) return
+                const pct = normalizeTo100(widths.map((w) => (w / totalPx) * 100))
+                if (col < 0 || col >= pct.length) return
+                const cumPct = pct.slice(0, col + 1).reduce((a, b) => a + b, 0)
+                const tRect = tableDom.getBoundingClientRect()
+                const wRect = wrapper.getBoundingClientRect()
+                const guideLeft = Math.round((tRect.left - wRect.left) + (tRect.width * cumPct / 100))
+                guideEl.style.left = `${guideLeft}px`
+                guideEl.style.top = `${Math.round(tRect.top - wRect.top)}px`
+                guideEl.style.height = `${Math.round(tRect.height)}px`
+                const colPx = Math.round((tRect.width * pct[col]) / 100)
+                guideBadge.textContent = `列宽 ${pct[col]}% (${colPx}px)`
+                // 靠左边界时胶囊翻到参考线右侧，避免被 .tableWrapper 左边缘裁切
+                if (guideLeft < 115) {
+                  guideBadge.style.left = '8px'
+                  guideBadge.style.right = 'auto'
+                } else {
+                  guideBadge.style.right = '8px'
+                  guideBadge.style.left = 'auto'
+                }
+              }
+
+              // 按下瞬间即显示参考线与当前列宽胶囊
+              try {
+                const $initC = editorView.state.doc.resolve(handle)
+                const initDom = findTableDom(editorView, $initC)
+                if (initDom) updateColGuide(initDom, effectiveWidths, info.tableWidth)
+              } catch { /* ignore */ }
+
               function stopLive () {
                 win.removeEventListener('mousemove', onLiveMove, false)
                 win.removeEventListener('mouseup', stopLive, false)
+                guideEl?.remove()
+                guideEl = null
+                guideBadge = null
                 if (stopLiveDrag === stopLive) stopLiveDrag = null
               }
               function onLiveMove (moveEvent) {
@@ -422,7 +495,10 @@ export const TablePctResize = Extension.create({
                   Math.round(st.dragging.startWidth + (moveEvent.clientX - st.dragging.startX))
                 )
                 const live = rebalanceColumnWidths(raw, total, new Set([col]), minColumnWidth(total))
-                if (live) applyLiveColumnPreview(tableDom, live, total, normalizeTableWidth(tableNode.attrs?.tableWidth))
+                if (live) {
+                  applyLiveColumnPreview(tableDom, live, total, normalizeTableWidth(tableNode.attrs?.tableWidth))
+                  updateColGuide(tableDom, live, total)
+                }
               }
               win.addEventListener('mousemove', onLiveMove, false)
               win.addEventListener('mouseup', stopLive, false)

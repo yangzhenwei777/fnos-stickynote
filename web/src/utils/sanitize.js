@@ -25,13 +25,15 @@ const ALLOWED_STYLE_PROPS = new Set([
   'margin-left',
   'line-height',
   'width',
-  'min-width'
+  'min-width',
+  'height'
 ])
 const LINE_HEIGHT_VAL_RE = /^(?:[12](?:\.\d{1,2})?|3(?:\.0{1,2})?)$/
+const TABLE_ROW_HEIGHT_VAL_RE = /^(?:2[89]|[3-9]\d|[1-3]\d{2}|400)px$/i
 const TABLE_SPAN_VAL_RE = /^[1-9]\d?$/
 const DANGEROUS_STYLE_VAL_RE = /(?:url\s*\(|expression\s*\(|@import|javascript:|behavior\s*:|-moz-binding)/i
 
-function filterSafeStyle(rawStyle) {
+function filterSafeStyle(rawStyle, tagName = '') {
   if (!rawStyle) return ''
   const kept = []
   for (const decl of rawStyle.split(';')) {
@@ -41,6 +43,7 @@ function filterSafeStyle(rawStyle) {
     const val = decl.slice(idx + 1).trim()
     if (!ALLOWED_STYLE_PROPS.has(prop) || !val || DANGEROUS_STYLE_VAL_RE.test(val)) continue
     if (prop === 'line-height' && !LINE_HEIGHT_VAL_RE.test(val)) continue
+    if (prop === 'height' && (tagName !== 'TR' || !TABLE_ROW_HEIGHT_VAL_RE.test(val))) continue
     kept.push(`${prop}: ${val}`)
   }
   return kept.join('; ')
@@ -126,7 +129,7 @@ function getNotePurify() {
       }
     }
     if (node.hasAttribute && node.hasAttribute('style')) {
-      const safe = filterSafeStyle(node.getAttribute('style') || '')
+      const safe = filterSafeStyle(node.getAttribute('style') || '', node.tagName || '')
       if (safe) {
         node.setAttribute('style', safe)
       } else {

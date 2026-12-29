@@ -1,6 +1,15 @@
+import { toRaw } from 'vue'
 import { TextSelection } from '@tiptap/pm/state'
 import { TableMap } from '@tiptap/pm/tables'
 import { normalizeTableWidth, minTableWidthForCols, TABLE_WIDTH_MAX } from './tablePctView'
+import {
+  normalizeRowHeight,
+  TABLE_ROW_HEIGHT_MIN,
+  TABLE_ROW_HEIGHT_MAX,
+  TABLE_ROW_HEIGHT_STEP
+} from './tableExt'
+
+export const DEFAULT_ROW_HEIGHT_FALLBACK = 64
 
 function isCellSelection (sel) {
   return Boolean(sel && sel.$anchorCell && sel.$headCell && typeof sel.forEachCell === 'function')
@@ -110,6 +119,9 @@ export function getTableCellContext (state) {
   const canMoveColLeft = colIndex > 0 && !colHasColspan(colIndex) && !colHasColspan(colIndex - 1)
   const canMoveColRight = colIndex < colCount - 1 && !colHasColspan(colIndex) && !colHasColspan(colIndex + 1)
 
+  const targetRowInfo = collectTargetTableRows(state, 'auto')
+  const rowHeightSummary = summarizeRowHeights(targetRowInfo ? targetRowInfo.rows : [])
+
   return {
     tableNode,
     tablePos,
@@ -128,8 +140,312 @@ export function getTableCellContext (state) {
     canMoveColLeft,
     canMoveColRight,
     tableWidth: normalizeTableWidth(tableNode.attrs?.tableWidth) || TABLE_WIDTH_MAX,
-    minTableWidth: minTableWidthForCols(colCount)
+    minTableWidth: minTableWidthForCols(colCount),
+    rowHeight: rowHeightSummary.value,
+    rowHeightMode: rowHeightSummary.mode,
+    rowHeightTarget: targetRowInfo?.isPartialSelection ? 'selection' : 'table',
+    canIncreaseRowHeight: rowHeightSummary.canIncrease,
+    canDecreaseRowHeight: rowHeightSummary.canDecrease
   }
+}
+
+function findCurrentTable (state) {
+  if (!state || !state.selection) return null
+  const sel = state.selection
+  if (isCellSelection(sel)) {
+    const $anchor = sel.$anchorCell
+    const tableDepth = $anchor.depth - 1
+    if (tableDepth >= 0 && $anchor.node(tableDepth)?.type?.name === 'table') {
+      return {
+        tableNode: $anchor.node(tableDepth),
+        tablePos: $anchor.before(tableDepth),
+        cellPos: $anchor.pos
+      }
+    }
+    return null
+  }
+  const { $from } = sel
+  let cellPos = -1
+  for (let d = $from.depth; d > 0; d--) {
+    const name = $from.node(d).type.name
+    if (cellPos === -1 && (name === 'tableCell' || name === 'tableHeader')) {
+      cellPos = $from.before(d)
+    }
+    if (name === 'table') {
+      return {
+        tableNode: $from.node(d),
+        tablePos: $from.before(d),
+        cellPos
+      }
+    }
+  }
+  return null
+}
+
+/**
+ * 收集行高操作目标行（方案 A）：
+ * - scope='auto'：若用户框选了多格/跨多格，仅作用于所选行；否则作用于整张表格所有行；
+ * - scope='table'：始终作用于整张表格所有行；
+ * - scope='row'：仅作用于当前光标所在行。
+ * @param {import('@tiptap/pm/state').EditorState} state
+ * @param {'auto'|'table'|'row'} [scope]
+ * @returns {{ tableNode: object, tablePos: number, rows: Array<{rowIndex: number, pos: number, node: object}>, isPartialSelection: boolean }|null}
+ */
+export function collectTargetTableRows (state, scope = 'auto') {
+  const found = findCurrentTable(state)
+  if (!found) return null
+  const { tableNode, tablePos, cellPos } = found
+  const rowCount = tableNode.childCount
+  if (rowCount <= 0) return null
+  const tableStart = tablePos + 1
+  const tableEnd = tablePos + tableNode.nodeSize
+  const map = TableMap.get(tableNode)
+  const sel = state.selection
+  const targetIndices = new Set()
+  let isPartialSelection = false
+
+  if (scope === 'row' && cellPos >= 0 && map) {
+    const rel = cellPos - tableStart
+    if (map.map.includes(rel)) {
+      const rect = map.findCell(rel)
+      for (let r = rect.top; r < rect.bottom; r++) targetIndices.add(r)
+      isPartialSelection = targetIndices.size > 0 && targetIndices.size < rowCount
+    }
+  } else if (scope === 'auto' && map) {
+    if (isCellSelection(sel) && sel.$anchorCell.pos !== sel.$headCell.pos) {
+      sel.forEachCell((_node, pos) => {
+        if (pos < tableStart || pos >= tableEnd) return
+        const rel = pos - tableStart
+        if (!map.map.includes(rel)) return
+        const rect = map.findCell(rel)
+        for (let r = rect.top; r < rect.bottom; r++) targetIndices.add(r)
+      })
+      if (targetIndices.size > 0 && targetIndices.size < rowCount) {
+        isPartialSelection = true
+      }
+    } else if (!sel.empty) {
+      const cells = collectSelectedTableCells(state)
+      let inTableCellCount = 0
+      for (const pos of cells.keys()) {
+        if (pos < tableStart || pos >= tableEnd) continue
+        inTableCellCount += 1
+        const rel = pos - tableStart
+        if (!map.map.includes(rel)) continue
+        const rect = map.findCell(rel)
+        for (let r = rect.top; r < rect.bottom; r++) targetIndices.add(r)
+      }
+      if (inTableCellCount < 2) {
+        targetIndices.clear()
+      } else if (targetIndices.size > 0 && targetIndices.size < rowCount) {
+        isPartialSelection = true
+      }
+    }
+  }
+
+  if (targetIndices.size === 0) {
+    for (let r = 0; r < rowCount; r++) targetIndices.add(r)
+    isPartialSelection = false
+  }
+
+  const rows = []
+  let offset = tableStart
+  for (let r = 0; r < rowCount; r++) {
+    const rowNode = tableNode.child(r)
+    if (targetIndices.has(r)) {
+      rows.push({ rowIndex: r, pos: offset, node: rowNode })
+    }
+    offset += rowNode.nodeSize
+  }
+  return { tableNode, tablePos, rows, isPartialSelection }
+}
+
+/**
+ * 汇总目标行的显式行高状态（纯状态计算，无 DOM 依赖）。
+ * @param {Array<{node: object}>} rows
+ */
+export function summarizeRowHeights (rows) {
+  if (!Array.isArray(rows) || !rows.length) {
+    return { mode: 'default', value: null, canIncrease: false, canDecrease: false }
+  }
+  const heights = rows.map((r) => normalizeRowHeight(r.node?.attrs?.rowHeight))
+  const explicit = heights.filter((h) => h !== null)
+  if (!explicit.length) {
+    return { mode: 'default', value: null, canIncrease: true, canDecrease: true }
+  }
+  if (explicit.length === heights.length && explicit.every((h) => h === explicit[0])) {
+    const val = explicit[0]
+    return {
+      mode: 'uniform',
+      value: val,
+      canIncrease: val < TABLE_ROW_HEIGHT_MAX,
+      canDecrease: val > TABLE_ROW_HEIGHT_MIN
+    }
+  }
+  return {
+    mode: 'mixed',
+    value: null,
+    canIncrease: heights.some((h) => h === null || h < TABLE_ROW_HEIGHT_MAX),
+    canDecrease: heights.some((h) => h === null || h > TABLE_ROW_HEIGHT_MIN)
+  }
+}
+
+/**
+ * 读取指定 tableRow 节点的当前 DOM 渲染高度（无 DOM 或高度为 0 时回退默认基准）。
+ * @param {object} editor
+ * @param {number} rowPos
+ * @returns {number}
+ */
+export function measureRowDomHeight (editor, rowPos) {
+  try {
+    const dom = editor?.view?.nodeDOM?.(rowPos)
+    if (dom && typeof dom.getBoundingClientRect === 'function') {
+      const h = dom.getBoundingClientRect().height
+      if (Number.isFinite(h) && h > 0) return Math.round(h)
+    }
+  } catch { /* ignore */ }
+  return DEFAULT_ROW_HEIGHT_FALLBACK
+}
+
+/**
+ * 获取当前表格行高综合摘要（含实测 DOM 高度，供工具栏、右键菜单与自定义弹窗预填使用）。
+ * @param {object} editor
+ * @param {'auto'|'table'|'row'} [scope]
+ */
+export function getTableRowHeightSummary (editor, scope = 'auto') {
+  const ed = toRaw(editor)
+  if (!ed || !ed.state) return null
+  const target = collectTargetTableRows(ed.state, scope)
+  if (!target || !target.rows.length) return null
+  const summary = summarizeRowHeights(target.rows)
+  let measured = summary.value
+  if (measured === null) {
+    const samples = target.rows.map((r) => normalizeRowHeight(r.node?.attrs?.rowHeight) ?? measureRowDomHeight(ed, r.pos))
+    measured = normalizeRowHeight(Math.min(...samples)) || DEFAULT_ROW_HEIGHT_FALLBACK
+  }
+  return {
+    ...summary,
+    measured,
+    tablePos: target.tablePos,
+    rowIndices: target.rows.map((r) => r.rowIndex),
+    targetCount: target.rows.length,
+    isPartialSelection: target.isPartialSelection
+  }
+}
+
+/**
+ * 设置表格行高（heightPx 为 null 表示恢复默认自适应高度；支持显式传入 tablePos/rowIndices 以应对异步弹窗失焦）。
+ * @param {object} editor
+ * @param {number|string|null} heightPx
+ * @param {{ scope?: 'auto'|'table'|'row', tablePos?: number|null, rowIndices?: number[]|null, focus?: boolean }} [options]
+ * @returns {boolean}
+ */
+export function setTableRowHeight (editor, heightPx, options = {}) {
+  const ed = toRaw(editor)
+  if (!ed || !ed.state || !ed.view) return false
+  const { scope = 'auto', tablePos = null, rowIndices = null, focus = true } = options
+  const nextAttr = (heightPx === null || heightPx === undefined || heightPx === '')
+    ? null
+    : normalizeRowHeight(heightPx)
+
+  const runOn = (state, tr, dispatch) => {
+    let rows = null
+    if (Number.isInteger(tablePos) && tablePos >= 0) {
+      const tableNode = state.doc.nodeAt(tablePos)
+      if (tableNode && tableNode.type?.name === 'table') {
+        const indexSet = Array.isArray(rowIndices) && rowIndices.length
+          ? new Set(rowIndices)
+          : null
+        rows = []
+        let offset = tablePos + 1
+        for (let r = 0; r < tableNode.childCount; r++) {
+          const rowNode = tableNode.child(r)
+          if (!indexSet || indexSet.has(r)) {
+            rows.push({ rowIndex: r, pos: offset, node: rowNode })
+          }
+          offset += rowNode.nodeSize
+        }
+      }
+    }
+    if (!rows || !rows.length) {
+      const target = collectTargetTableRows(state, scope)
+      if (!target || !target.rows.length) return false
+      rows = target.rows
+    }
+    let changed = false
+    for (const row of rows) {
+      const cur = normalizeRowHeight(row.node?.attrs?.rowHeight)
+      if (cur === nextAttr) continue
+      tr.setNodeMarkup(row.pos, undefined, { ...row.node.attrs, rowHeight: nextAttr })
+      changed = true
+    }
+    if (changed && dispatch) {
+      dispatch(tr)
+    }
+    return true
+  }
+
+  const ok = typeof ed.commands?.command === 'function'
+    ? ed.commands.command(({ state, tr, dispatch }) => runOn(state, tr, dispatch))
+    : runOn(ed.state, ed.state.tr, (t) => ed.view.dispatch(t))
+  if (ok && focus) {
+    ed.view.focus()
+  }
+  return ok
+}
+
+/**
+ * 步进增减表格行高（默认 ±8px）。
+ * 纯默认态起步时取目标行实测最小行高作为统一基线，保证首次点击即呈现平滑一致的增高/缩矮。
+ * @param {object} editor
+ * @param {number} [deltaPx]
+ * @param {{ scope?: 'auto'|'table'|'row', focus?: boolean }} [options]
+ * @returns {boolean}
+ */
+export function stepTableRowHeight (editor, deltaPx = TABLE_ROW_HEIGHT_STEP, options = {}) {
+  const ed = toRaw(editor)
+  if (!ed || !ed.state || !ed.view) return false
+  const { scope = 'auto', focus = true } = options
+  const delta = Number(deltaPx) || 0
+  if (!delta) return false
+
+  const runOn = (state, tr, dispatch) => {
+    const target = collectTargetTableRows(state, scope)
+    if (!target || !target.rows.length) return false
+    const allDefault = target.rows.every((r) => normalizeRowHeight(r.node?.attrs?.rowHeight) === null)
+    let changed = false
+
+    if (allDefault) {
+      const measuredList = target.rows.map((r) => measureRowDomHeight(ed, r.pos))
+      const base = Math.min(...measuredList)
+      const nextAttr = normalizeRowHeight(base + delta)
+      for (const row of target.rows) {
+        tr.setNodeMarkup(row.pos, undefined, { ...row.node.attrs, rowHeight: nextAttr })
+        changed = true
+      }
+    } else {
+      for (const row of target.rows) {
+        const cur = normalizeRowHeight(row.node?.attrs?.rowHeight)
+        const base = cur ?? measureRowDomHeight(ed, row.pos)
+        const nextAttr = normalizeRowHeight(base + delta)
+        if (cur === nextAttr) continue
+        tr.setNodeMarkup(row.pos, undefined, { ...row.node.attrs, rowHeight: nextAttr })
+        changed = true
+      }
+    }
+
+    if (changed && dispatch) {
+      dispatch(tr)
+    }
+    return changed
+  }
+
+  const changed = typeof ed.commands?.command === 'function'
+    ? ed.commands.command(({ state, tr, dispatch }) => runOn(state, tr, dispatch))
+    : runOn(ed.state, ed.state.tr, (t) => ed.view.dispatch(t))
+  if (focus) {
+    ed.view.focus()
+  }
+  return changed
 }
 
 /**

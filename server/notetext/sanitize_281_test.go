@@ -45,3 +45,46 @@ func TestSanitizeTableWidthAndCellBgColor281(t *testing.T) {
 		}
 	}
 }
+
+// TestSanitizeTableRowHeight283 回归 v2.8.3-3 表格高度调节：
+// 放行 tr 的 28px ~ 400px 显式高度，同时严格剥除越界像素、恶意样式与非 tr 元素的 height 样式。
+func TestSanitizeTableRowHeight283(t *testing.T) {
+	in := `<table><tbody>` +
+		`<tr style="height: 28px"><th><p>最紧凑</p></th></tr>` +
+		`<tr style="height: 64px"><td><p>常规</p></td></tr>` +
+		`<tr style="height: 400px"><td><p>最大</p></td></tr>` +
+		`<tr><td><p>默认无属性</p></td></tr>` +
+		`<tr style="height: 27px"><td><p>低于下限</p></td></tr>` +
+		`<tr style="height: 401px"><td><p>超出上限</p></td></tr>` +
+		`<tr style="height: 9999px"><td><p>超大注入</p></td></tr>` +
+		`<tr style="height: expression(alert(1))"><td><p>恶意表达式</p></td></tr>` +
+		`</tbody></table>` +
+		`<div style="height: 120px">非表格行</div>`
+
+	out := Content(in)
+
+	mustKeep := []string{
+		`height: 28px`,
+		`height: 64px`,
+		`height: 400px`,
+		`<tr><td><p>默认无属性</p></td></tr>`,
+	}
+	for _, s := range mustKeep {
+		if !strings.Contains(out, s) {
+			t.Errorf("expected sanitized HTML to preserve %q, got:\n%s", s, out)
+		}
+	}
+
+	mustStrip := []string{
+		`27px`,
+		`401px`,
+		`9999px`,
+		`expression(`,
+		`120px`,
+	}
+	for _, s := range mustStrip {
+		if strings.Contains(out, s) {
+			t.Errorf("expected sanitized HTML to strip %q, got:\n%s", s, out)
+		}
+	}
+}
